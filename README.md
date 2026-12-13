@@ -61,6 +61,20 @@ follow the Phoenix flow: commands start in the target directory, and a command
 beginning with `cd ` changes the directory for subsequent commands without
 running a process.
 
+A four-command recipe may declare `run_ready` alongside `commands` in the first
+starting point, for example `{"url":"http://127.0.0.1:8080/","body":"ok"}`.
+The `"url"` must be HTTP with a literal loopback IP and an explicit port from
+1 to 65535; `"body"` must be a string. Invalid declarations fail before the
+target is created or any command runs. Without `run_ready`, `run` completes as a
+one-shot command as before; other list lengths ignore the declaration.
+
+Before launching `run`, generation refuses an address already accepting connections.
+It waits without a startup cutoff for a live run process and a direct HTTP 200
+whose body exactly matches `"body"`. Redirects are not followed and no proxy is
+used. When ready, the run process group and its descendants are stopped and reaped
+before success. An early run exit is a failure, and interruption retains its signal
+exit code while cleaning up the owned processes.
+
 Commands are fetched and validated before the target is created or any command
 runs. A failed fetch, missing or empty `commands`, a missing or blank named
 command or blank four-string list entry, or a placeholder other than `{{app}}`

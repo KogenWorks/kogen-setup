@@ -73,6 +73,7 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 	var menuFile struct {
 		StartingPoints []struct {
 			Commands json.RawMessage `json:"commands"`
+			RunReady json.RawMessage `json:"run_ready"`
 		} `json:"starting_points"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&menuFile); err != nil {
@@ -118,6 +119,13 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 			}
 		}
 	}
+	var ready *runReady
+	if (named || four) && menuFile.StartingPoints[0].RunReady != nil {
+		ready, err = parseRunReady(menuFile.StartingPoints[0].RunReady)
+		if err != nil {
+			return 1, "", err
+		}
+	}
 	for i, command := range commands {
 		commands[i] = strings.ReplaceAll(command, "{{app}}", app)
 		if bad := placeholder.FindString(commands[i]); bad != "" {
@@ -152,7 +160,12 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 			if i == 0 || four {
 				cwd = dir
 			}
-			if err = run(command, cwd); err != nil {
+			if i == 3 && ready != nil {
+				err = runUntilReady(s, command, cwd, ready)
+			} else {
+				err = run(command, cwd)
+			}
+			if err != nil {
 				return 1, "", fmt.Errorf("%s: %w", []string{"create", "build", "test", "run"}[i], err)
 			}
 			if i == 0 {
