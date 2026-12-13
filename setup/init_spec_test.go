@@ -34,6 +34,50 @@ func TestInitRunsDriver(t *testing.T) {
 		command string
 		want    bool
 	}{
+		{"uv run spec/replay.py", true},
+		{"uv run ./spec/replay.py", true},
+		{"uv run python spec/replay.py", true},
+		{"uv run python3 -u ./spec/replay.py", true},
+		{"PYTHONPATH=src uv run spec/replay.py", true},
+		{"env CI=1 uv run python spec/replay.py", true},
+		{"echo uv run spec/replay.py", false},
+		{"uv sync spec/replay.py", false},
+		{"uv run", false},
+		{"uv run scripts/other.py spec/replay.py", false},
+		{"uv run python scripts/other.py spec/replay.py", false},
+		{"uv run python -c spec/replay.py", false},
+		{"uv run python -m spec/replay.py", false},
+		{"python -m spec/replay.py", false},
+		{"python -c spec/replay.py", false},
+		{"python3 -m spec/replay.py", false},
+		{"uv run python3 --check spec/replay.py", false},
+		{"uv run python3 -n spec/replay.py", false},
+		{"uv run spec/missing.py", false},
+		{"uv run spec/untracked.py", false},
+		{"node --import tsx spec/replay.ts", true},
+		{"node --import=tsx spec/replay.ts", true},
+		{"node -r dotenv/config spec/replay.js", true},
+		{"node --require dotenv/config spec/replay.js", true},
+		{"nodejs --import tsx --import other-loader -r dotenv/config spec/replay.ts", true},
+		{"NODE_ENV=test node --import tsx spec/replay.ts", true},
+		{"env CI=1 node -r ts-node/register ./spec/replay.ts", true},
+		{"node -r spec/replay.js", false},
+		{"node --require spec/replay.js", false},
+		{"node --import spec/replay.ts other.js", false},
+		{"node -r spec/replay.js other.js", false},
+		{"node --import tsx --check spec/replay.ts", false},
+		{"node -e spec/replay.js", false},
+		{"node --eval code spec/replay.js", false},
+		{"node -p spec/replay.js", false},
+		{"node --print=code spec/replay.js", false},
+		{"nodejs -e=code spec/replay.js", false},
+		{"nodejs --eval=code spec/replay.js", false},
+		{"nodejs -p=code spec/replay.js", false},
+		{"nodejs --print code spec/replay.js", false},
+		{"nodejs -pe code spec/replay.js", false},
+		{"node -pe=code spec/replay.js", false},
+		{"node --import tsx spec/missing.ts", false},
+		{"node --import tsx spec/untracked.ts", false},
 		{"deno run spec/replay.ts", true},
 		{"bun run spec/replay.ts", true},
 		{"deno run --allow-read ./spec/replay.ts", true},
@@ -103,7 +147,7 @@ func TestInitRunsDriver(t *testing.T) {
 		{"sh tests/replay/run.sh.other", false},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			if got := initRunsDriver(tc.command, []string{"tests/replay/run.sh", "spec/replay.js", "spec/replay.exs", "spec/replay.ts"}); got != tc.want {
+			if got := initRunsDriver(tc.command, []string{"tests/replay/run.sh", "spec/replay.js", "spec/replay.exs", "spec/replay.ts", "spec/replay.py"}); got != tc.want {
 				t.Fatalf("initRunsDriver(%q) = %v, want %v", tc.command, got, tc.want)
 			}
 		})
@@ -184,6 +228,32 @@ func TestInitSpecDiscoveryMixPackageScript(t *testing.T) {
 		t.Fatalf("discovered replay commands: %v", sp.replay)
 	}
 	if !reflect.DeepEqual(sp.checks(false, nil), []project.Check{{Name: "verify-spec", Run: "npm run verify-spec"}}) {
+		t.Fatalf("replay checks: %+v", sp.checks(false, nil))
+	}
+}
+
+func TestInitSpecDiscoveryUvAndNodePackageScripts(t *testing.T) {
+	parallel(t)
+	f := initNewFx(t, true, initNothing())
+	f.write("package.json", `{"scripts":{"uv":"uv run python spec/replay.py","node":"node --import tsx spec/replay.ts","not-replay":"node -r spec/replay.ts"}}`)
+	f.write("spec/model.qnt", "module counter {}\n")
+	f.write("spec/replay.py", "replayed\n")
+	f.write("spec/replay.ts", "replayed\n")
+	f.commitAll("spec")
+	repo, err := git.Open(f.repo, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := repo.Head()
+	tracked, manifests, err := initTrackedManifests(repo, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := initDiscoverSpec(repo, head, tracked, manifests)
+	if !reflect.DeepEqual(sp.replay, []string{"npm run node", "npm run uv"}) {
+		t.Fatalf("discovered replay commands: %v", sp.replay)
+	}
+	if !reflect.DeepEqual(sp.checks(false, nil), []project.Check{{Name: "node", Run: "npm run node"}, {Name: "uv", Run: "npm run uv"}}) {
 		t.Fatalf("replay checks: %+v", sp.checks(false, nil))
 	}
 }

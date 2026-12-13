@@ -164,6 +164,20 @@ func initRunsDriver(text string, drivers []string) bool {
 		if slices.Contains(drivers, strings.TrimPrefix(command, "./")) {
 			return true
 		}
+		if path.Base(command) == "uv" {
+			i++
+			if i+1 >= len(words) || words[i] != "run" {
+				return false
+			}
+			i++
+			command = words[i]
+			if slices.Contains(drivers, strings.TrimPrefix(command, "./")) {
+				return true
+			}
+			if path.Base(command) != "python" && path.Base(command) != "python3" {
+				return false
+			}
+		}
 		if path.Base(command) == "mix" {
 			i++
 			if i == len(words) || words[i] != "run" {
@@ -174,11 +188,25 @@ func initRunsDriver(text string, drivers []string) bool {
 		if (path.Base(command) == "deno" || path.Base(command) == "bun") && i+1 < len(words) && words[i+1] == "run" {
 			i++
 		}
-		switch path.Base(command) {
+		base := path.Base(command)
+		switch base {
 		case "sh", "bash", "dash", "zsh", "ksh", "node", "nodejs", "python", "python3", "elixir", "tsx", "ts-node", "bun", "deno":
 			for i++; i < len(words) && strings.HasPrefix(words[i], "-"); i++ {
-				if words[i] == "--check" || words[i] == "-c" || words[i] == "-n" {
+				flag := words[i]
+				if flag == "--check" || flag == "-c" || flag == "-n" {
 					return false
+				}
+				if (base == "python" || base == "python3") && flag == "-m" {
+					return false
+				}
+				if base == "node" || base == "nodejs" {
+					name, _, _ := strings.Cut(flag, "=")
+					if name == "-e" || name == "--eval" || name == "-p" || name == "--print" || name == "-pe" {
+						return false
+					}
+					if flag == "--import" || flag == "--require" || flag == "-r" {
+						i++
+					}
 				}
 			}
 			return i < len(words) && slices.Contains(drivers, strings.TrimPrefix(words[i], "./"))
