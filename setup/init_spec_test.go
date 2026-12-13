@@ -34,6 +34,29 @@ func TestInitRunsDriver(t *testing.T) {
 		command string
 		want    bool
 	}{
+		{"deno run spec/replay.ts", true},
+		{"bun run spec/replay.ts", true},
+		{"deno run --allow-read ./spec/replay.ts", true},
+		{"bun run --silent spec/replay.ts", true},
+		{"deno spec/replay.ts", true},
+		{"bun spec/replay.ts", true},
+		{"tsx spec/replay.ts", true},
+		{"echo deno run spec/replay.ts", false},
+		{"echo bun run spec/replay.ts", false},
+		{"deno check spec/replay.ts", false},
+		{"bun test spec/replay.ts", false},
+		{"deno run scripts/other.ts", false},
+		{"bun run scripts/other.ts", false},
+		{"deno run spec/untracked.ts", false},
+		{"bun run spec/untracked.ts", false},
+		{"deno run --check spec/replay.ts", false},
+		{"deno run -c spec/replay.ts", false},
+		{"deno run -n spec/replay.ts", false},
+		{"bun run --check spec/replay.ts", false},
+		{"bun run -c spec/replay.ts", false},
+		{"bun run -n spec/replay.ts", false},
+		{"deno run other.ts spec/replay.ts", false},
+		{"bun run other.ts spec/replay.ts", false},
 		{"mix run spec/replay.exs", true},
 		{"mix", false},
 		{"mix run", false},
@@ -80,7 +103,7 @@ func TestInitRunsDriver(t *testing.T) {
 		{"sh tests/replay/run.sh.other", false},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			if got := initRunsDriver(tc.command, []string{"tests/replay/run.sh", "spec/replay.js", "spec/replay.exs"}); got != tc.want {
+			if got := initRunsDriver(tc.command, []string{"tests/replay/run.sh", "spec/replay.js", "spec/replay.exs", "spec/replay.ts"}); got != tc.want {
 				t.Fatalf("initRunsDriver(%q) = %v, want %v", tc.command, got, tc.want)
 			}
 		})

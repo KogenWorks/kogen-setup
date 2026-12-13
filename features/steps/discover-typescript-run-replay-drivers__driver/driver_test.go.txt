@@ -1,0 +1,63 @@
+package setup
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+
+	"github.com/KogenAI/kogen-coordinator/git"
+)
+
+func TestDiscoverTypescriptRunReplayDriversAcceptance(t *testing.T) {
+	var input []struct {
+		Recipe    string   `json:"recipe"`
+		Tracked   []string `json:"tracked"`
+		Untracked []string `json:"untracked"`
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("TS_REPLAY_INPUT")), &input); err != nil {
+		t.Fatal(err)
+	}
+	results := []map[string]any{}
+	for _, in := range input {
+		f := initNewFx(t, true, initNothing())
+		script, err := json.Marshal(map[string]any{"scripts": map[string]string{"verify-spec": in.Recipe}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write("README.md", "# app\n")
+		f.write("package.json", string(script)+"\n")
+		f.write("spec/model.qnt", "module counter {\n  var n: int\n}\n")
+		f.write("Makefile", "audit:\n\t"+in.Recipe+"\n")
+		for _, p := range in.Tracked {
+			f.write(p, "console.log(\"replayed\")\n")
+		}
+		f.commitAll("spec")
+		for _, p := range in.Untracked {
+			f.write(p, "console.log(\"replayed\")\n")
+		}
+		repo, err := git.Open(f.repo, f.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := repo.Head()
+		tracked, manifests, err := initTrackedManifests(repo, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp := initDiscoverSpec(repo, head, tracked, manifests)
+		replay := []string{}
+		replay = append(replay, sp.replay...)
+		checks := []string{}
+		for _, check := range sp.checks(false, nil) {
+			checks = append(checks, check.Run)
+		}
+		results = append(results, map[string]any{"recipe": in.Recipe, "replay": replay, "checks": checks})
+	}
+	data, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("TS_REPLAY_OUTPUT"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

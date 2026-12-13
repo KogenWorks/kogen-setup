@@ -171,6 +171,9 @@ func initRunsDriver(text string, drivers []string) bool {
 			}
 			command = "elixir"
 		}
+		if (path.Base(command) == "deno" || path.Base(command) == "bun") && i+1 < len(words) && words[i+1] == "run" {
+			i++
+		}
 		switch path.Base(command) {
 		case "sh", "bash", "dash", "zsh", "ksh", "node", "nodejs", "python", "python3", "elixir", "tsx", "ts-node", "bun", "deno":
 			for i++; i < len(words) && strings.HasPrefix(words[i], "-"); i++ {
