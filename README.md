@@ -54,25 +54,28 @@ Commands run through the shell, with output on stderr.
 A commands object must provide nonblank `create`, `build`, `test` and `run`
 strings. They run in that order: `create` in the target directory, and the rest
 in `<target>/<app>`. These generators add no template, configuration rewrite or
-Git repository. A list of commands instead follows the Phoenix flow: commands
-start in the target directory, and a command beginning with `cd ` changes the
-directory for subsequent commands without running a process.
+Git repository. A list of exactly four strings supplies `create`, `build`, `test`
+and `run` in that order; all four run in the target directory and likewise add no
+Phoenix template, configuration rewrite or Git repository. Other list lengths
+follow the Phoenix flow: commands start in the target directory, and a command
+beginning with `cd ` changes the directory for subsequent commands without
+running a process.
 
 Commands are fetched and validated before the target is created or any command
 runs. A failed fetch, missing or empty `commands`, a missing or blank named
-command, or a placeholder other than `{{app}}` stops generation with exit 1 and
-a JSON error naming the reason. Invalid stack names, invalid app names and
+command or blank four-string list entry, or a placeholder other than `{{app}}`
+stops generation with exit 1 and a JSON error naming the reason. Invalid stack names, invalid app names and
 non-empty targets are refused before the fetch. Published generator files without
 commands cannot be generated until they declare them.
 
-For the list form, the embedded template adds a `Makefile` whose `check` target
+For the Phoenix list form, the embedded template adds a `Makefile` whose `check` target
 runs formatting, test-environment compilation with warnings as errors, Credo in
 strict mode only when `mix.exs` lists `:credo`, and tests, in that order.
 Development and test Repo configuration reads `PGHOST` and `PGPORT`, defaulting
 to `localhost` and `5432`; generation fails if either config lacks the expected
 localhost hostname line.
 
-Only after `make check` succeeds does list-form generation initialize Git and make the
+Only after `make check` succeeds does Phoenix list-form generation initialize Git and make the
 first commit in `<target>/<app>`. Failures stop immediately and leave files in
 place. Stdout is exactly one JSON object with `exit`, `path` (the generated app
 path on success, otherwise null) and `error` (null on success). Progress and
@@ -90,7 +93,7 @@ Sign in with a supported route using `kogen provider login`, then run `kogen ini
 
 ## Packages
 
-- `generate`: application generation, embedded Phoenix templates and the initial check-gated Git commit for list-form generators.
+- `generate`: application generation, embedded Phoenix templates and the initial check-gated Git commit for Phoenix list-form generators.
 - `setup`: `Init`, the `kogen init` workflow, with the validation and merging of the model's proposal, and the setup conversation's model-facing policy: the init prompt (`setup/prompts/init.md`) and the `submit_configuration` tool definition.
 - `contract`: the contract suite: what kogen uses, pinned in tests that run in `go test ./...`: the `Init` signature and `InitInput`, the exit codes, the files written, the one commit and the one model request. An intended interface change edits it together with paired consumer items. See [contract/](contract/).
 

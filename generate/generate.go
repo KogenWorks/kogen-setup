@@ -24,7 +24,7 @@ var stackName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 var appName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 var hostname = regexp.MustCompile(`(?m)^([\t ]*)hostname: "localhost",[\t ]*$`)
 
-// Generate creates dir/app. List-form generators are committed after make check.
+// Generate creates dir/app. Phoenix generators are committed after make check.
 // Refusals return exit 2; execution failures return 1; interruptions retain their code.
 func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path string, err error) {
 	if !stackName.MatchString(stack) {
@@ -93,6 +93,14 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 	if len(commands) == 0 {
 		return 1, "", fmt.Errorf("%s: missing commands", address)
 	}
+	four := !named && len(commands) == 4
+	if four {
+		for i, command := range commands {
+			if strings.TrimSpace(command) == "" {
+				return 1, "", fmt.Errorf("missing command: %s", []string{"create", "build", "test", "run"}[i])
+			}
+		}
+	}
 	for i, command := range commands {
 		commands[i] = strings.ReplaceAll(command, "{{app}}", app)
 		if bad := placeholder.FindString(commands[i]); bad != "" {
@@ -121,10 +129,10 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 			exit = interrupted.ExitCode()
 		}
 	}()
-	if named {
+	if named || four {
 		for i, command := range commands {
 			cwd := root
-			if i == 0 {
+			if i == 0 || four {
 				cwd = dir
 			}
 			if err = run(command, cwd); err != nil {
