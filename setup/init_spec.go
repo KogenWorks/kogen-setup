@@ -78,6 +78,14 @@ func initDiscoverSpec(repo *git.Repo, head string, tracked []string, manifests m
 			break
 		}
 	}
+	if sp.bindings == "" && slices.ContainsFunc(sp.features, func(f string) bool {
+		parts := strings.Split(f, "/")
+		return len(parts) == 4 && parts[0] == ".kogen" && parts[1] == "intents" && parts[2] != "" && parts[3] == "acceptance.feature"
+	}) && slices.ContainsFunc(tracked, func(p string) bool {
+		return path.Dir(p) == "features/steps" && path.Ext(p) == ".js"
+	}) {
+		sp.bindings = "features/steps"
+	}
 	var drivers []string
 	for _, m := range sp.models {
 		dir := path.Dir(m)
