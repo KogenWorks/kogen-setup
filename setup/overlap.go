@@ -67,10 +67,12 @@ func initSelectOverlap(setup []string, checks []project.Check, detectedSetup []s
 		if len(fields) < 3 || fields[0] != "node" || fields[1] != "--test" {
 			return nil
 		}
-		for _, p := range fields[2:] {
+		for i, p := range fields[2:] {
+			p = strings.TrimPrefix(p, "./")
 			if !overlapTestPath.MatchString(p) || !slices.Contains(tracked, p) {
 				return nil
 			}
+			fields[i+2] = p
 		}
 		return fields[2:]
 	}

@@ -1,0 +1,40 @@
+package setup
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+
+	"github.com/KogenAI/kogen-coordinator/project"
+)
+
+func TestCompareRootRelativeNpmTestInputsAcceptance(t *testing.T) {
+	var in struct {
+		Scripts map[string]string `json:"scripts"`
+		Tracked []string          `json:"tracked"`
+		Checks  []string          `json:"checks"`
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("COMPARE_ROOT_INPUT")), &in); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := json.Marshal(map[string]any{"scripts": in.Scripts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := make([]project.Check, len(in.Checks))
+	for i, run := range in.Checks {
+		checks[i] = project.Check{Name: run, Run: run}
+	}
+	_, kept := initSelectOverlap(nil, checks, nil, map[string]string{"package.json": string(manifest)}, in.Tracked)
+	runs := []string{}
+	for _, c := range kept {
+		runs = append(runs, c.Run)
+	}
+	out, err := json.Marshal(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("COMPARE_ROOT_OUTPUT"), out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
