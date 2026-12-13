@@ -61,6 +61,9 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 	}
 	response, err := http.DefaultClient.Do(req)
 	if err != nil {
+		if interrupted := s.Err(); interrupted != nil {
+			return interrupted.(*sys.Interrupted).ExitCode(), "", interrupted
+		}
 		return 1, "", fmt.Errorf("fetch %s: %w", address, err)
 	}
 	defer response.Body.Close()
@@ -73,6 +76,9 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 		} `json:"starting_points"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&menuFile); err != nil {
+		if interrupted := s.Err(); interrupted != nil {
+			return interrupted.(*sys.Interrupted).ExitCode(), "", interrupted
+		}
 		return 1, "", fmt.Errorf("decode %s: %w", address, err)
 	}
 	if len(menuFile.StartingPoints) == 0 {
