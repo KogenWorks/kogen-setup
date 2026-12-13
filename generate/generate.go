@@ -24,6 +24,17 @@ var stackName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 var appName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 var hostname = regexp.MustCompile(`(?m)^([\t ]*)hostname: "localhost",[\t ]*$`)
 
+func requireDirectory(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("app directory %s: %w", path, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("app directory %s is not a directory", path)
+	}
+	return nil
+}
+
 // Generate creates dir/app. Phoenix generators are committed after make check.
 // Refusals return exit 2; execution failures return 1; interruptions retain their code.
 func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path string, err error) {
@@ -138,6 +149,14 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 			if err = run(command, cwd); err != nil {
 				return 1, "", fmt.Errorf("%s: %w", []string{"create", "build", "test", "run"}[i], err)
 			}
+			if i == 0 {
+				if err = requireDirectory(root); err != nil {
+					return 1, "", err
+				}
+			}
+		}
+		if err = requireDirectory(root); err != nil {
+			return 1, "", err
 		}
 		return 0, root, nil
 	}
