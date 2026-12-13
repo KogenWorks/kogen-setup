@@ -133,14 +133,37 @@ func initRunsDriver(text string, drivers []string) bool {
 		if len(words) == 0 {
 			return false
 		}
-		// Make's recipe control prefixes are not part of the executable name.
 		command := strings.TrimLeft(words[0], "@-+")
+		assignment := regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+		i := 0
+		for assignment.MatchString(command) {
+			i++
+			if i == len(words) {
+				return false
+			}
+			command = words[i]
+		}
+		if command == "env" {
+			i++
+			for i < len(words) && assignment.MatchString(words[i]) {
+				i++
+			}
+			if i == len(words) {
+				return false
+			}
+			command = words[i]
+		}
 		if slices.Contains(drivers, strings.TrimPrefix(command, "./")) {
 			return true
 		}
 		switch path.Base(command) {
 		case "sh", "bash", "dash", "zsh", "ksh", "node", "nodejs", "python", "python3", "elixir", "tsx", "ts-node", "bun", "deno":
-			return len(words) > 1 && slices.Contains(drivers, strings.TrimPrefix(words[1], "./"))
+			for i++; i < len(words) && strings.HasPrefix(words[i], "-"); i++ {
+				if words[i] == "--check" || words[i] == "-c" || words[i] == "-n" {
+					return false
+				}
+			}
+			return i < len(words) && slices.Contains(drivers, strings.TrimPrefix(words[i], "./"))
 		}
 		return false
 	}

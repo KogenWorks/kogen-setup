@@ -1,0 +1,65 @@
+package setup
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSetupRecognizePrefixedReplayAcceptance(t *testing.T) {
+	var input []struct {
+		Source  string `json:"source"`
+		Command string `json:"command"`
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("PREFIXED_REPLAY_INPUT")), &input); err != nil {
+		t.Fatal(err)
+	}
+	results := []map[string]any{}
+	for _, in := range input {
+		f := initNewFx(t, true, initNothing())
+		record := filepath.Join(f.home, "replay-executions.log")
+		f.program("node", "case \"$*\" in\n  *spec/replay.js) printf '%s\\t%s\\t%s\\n' \"$NODE_ENV\" \"$CI\" \"$*\" >> '"+record+"';;\nesac\n[ -n \"$FAKE_NODE_STATUS\" ] && exit \"$FAKE_NODE_STATUS\"\n[ -n \"$KOGEN_ACCEPTANCE_REPORT\" ] && echo '{}' > \"$KOGEN_ACCEPTANCE_REPORT\"\nexit 0")
+		switch in.Source {
+		case "package.json":
+			pkg, err := json.Marshal(map[string]any{"scripts": map[string]string{"test": "node test.js", "paths:check": in.Command}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			quoted := "'" + strings.ReplaceAll(in.Command, "'", "'\\''") + "'"
+			f.program("npm", "case \"$*\" in\n  \"ci --no-audit --no-fund\"|\"run test\") exit 0;;\n  \"run paths:check\") exec sh -c "+quoted+";;\nesac\nexit 3")
+			specFixture(f, string(pkg)+"\n", "")
+		case "Makefile":
+			specFixture(f, `{"scripts":{"test":"node test.js"}}`+"\n", "verify-paths:\n\t"+strings.ReplaceAll(in.Command, "\n", "\n\t")+"\n")
+		default:
+			t.Fatalf("unknown source %q", in.Source)
+		}
+		exit, stdout, stderr, runErr := f.run("")
+		errText := ""
+		if runErr != nil {
+			errText = runErr.Error()
+		}
+		runs := []string{}
+		if f.exists(".kogen/project.yaml") {
+			for _, check := range f.config().Checks {
+				runs = append(runs, check.Run)
+			}
+		}
+		executions := []string{}
+		if data, err := os.ReadFile(record); err == nil {
+			executions = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+		}
+		results = append(results, map[string]any{
+			"source": in.Source, "command": in.Command, "exit": exit,
+			"error": errText, "runs": runs, "executions": executions, "diagnostics": stdout + "\n" + stderr,
+		})
+	}
+	data, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("PREFIXED_REPLAY_OUTPUT"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
