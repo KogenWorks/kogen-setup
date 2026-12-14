@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_remote_host.go": {
+        "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -35,7 +35,9 @@\n \t\t\tword := words[0]\n \t\t\tif env && strings.HasPrefix(word, \"-\") {\n \t\t\t\twords = words[1:]\n-\t\t\t\tif (word == \"-u\" || word == \"--unset\") && len(words) > 0 {\n+\t\t\t\tif word == \"--\" {\n+\t\t\t\t\tenv = false\n+\t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"-C\" || word == \"--chdir\") && len(words) > 0 {\n \t\t\t\t\twords = words[1:]\n \t\t\t\t}\n \t\t\t\tcontinue\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Leave the separate short operand in the command",
+      "scenario": "Separate short option wraps a remote command",
+      "step": "Then setup-remote-env-chdir-option: classifying \"env -C /tmp curl https://example.com\" returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -37,7 +37,7 @@\n \t\t\t\twords = words[1:]\n \t\t\t\tif word == \"--\" {\n \t\t\t\t\tenv = false\n-\t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"-C\" || word == \"--chdir\") && len(words) > 0 {\n+\t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"--chdir\") && len(words) > 0 {\n \t\t\t\t\twords = words[1:]\n \t\t\t\t}\n \t\t\t\tcontinue\n"
+        }
+      }
+    },
+    {
+      "name": "Leave the separate long operand in the command",
+      "scenario": "Separate long option wraps a remote command",
+      "step": "Then setup-remote-env-chdir-option: classifying \"env --chdir /tmp curl https://example.com\" returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -37,7 +37,7 @@\n \t\t\t\twords = words[1:]\n \t\t\t\tif word == \"--\" {\n \t\t\t\t\tenv = false\n-\t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"-C\" || word == \"--chdir\") && len(words) > 0 {\n+\t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"-C\") && len(words) > 0 {\n \t\t\t\t\twords = words[1:]\n \t\t\t\t}\n \t\t\t\tcontinue\n"
+        }
+      }
+    },
+    {
+      "name": "Consume the command as a second operand of attached short chdir",
+      "scenario": "Attached short option wraps a remote command",
+      "step": "Then setup-remote-env-chdir-option: classifying \"env -C/tmp curl https://example.com\" returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -37,7 +37,7 @@\n \t\t\t\twords = words[1:]\n \t\t\t\tif word == \"--\" {\n \t\t\t\t\tenv = false\n-\t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"-C\" || word == \"--chdir\") && len(words) > 0 {\n+\t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || strings.HasPrefix(word, \"-C\") || word == \"--chdir\") && len(words) > 0 {\n \t\t\t\t\twords = words[1:]\n \t\t\t\t}\n \t\t\t\tcontinue\n"
+        }
+      }
+    },
+    {
+      "name": "Consume the command as a second operand of attached long chdir",
+      "scenario": "Attached long option wraps a remote command",
+      "step": "Then setup-remote-env-chdir-option: classifying \"env --chdir=/tmp curl https://example.com\" returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -37,7 +37,7 @@\n \t\t\t\twords = words[1:]\n \t\t\t\tif word == \"--\" {\n \t\t\t\t\tenv = false\n-\t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"-C\" || word == \"--chdir\") && len(words) > 0 {\n+\t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"-C\" || strings.HasPrefix(word, \"--chdir\")) && len(words) > 0 {\n \t\t\t\t\twords = words[1:]\n \t\t\t\t}\n \t\t\t\tcontinue\n"
+        }
+      }
+    },
+    {
+      "name": "Keep scanning env options past the terminator",
+      "scenario": "Stop scanning env options at the terminator",
+      "step": "Then setup-remote-env-chdir-option: classifying \"env -C /tmp -- -i curl https://example.com\" returns false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -36,7 +36,7 @@\n \t\t\tif env && strings.HasPrefix(word, \"-\") {\n \t\t\t\twords = words[1:]\n \t\t\t\tif word == \"--\" {\n-\t\t\t\t\tenv = false\n+\t\t\t\t\tcontinue\n \t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"-C\" || word == \"--chdir\") && len(words) > 0 {\n \t\t\t\t\twords = words[1:]\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Discard the command after the terminator",
+      "scenario": "Continue after the env option terminator",
+      "step": "Then setup-remote-env-chdir-option: classifying \"env -C /tmp -- curl https://example.com\" returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -36,7 +36,7 @@\n \t\t\tif env && strings.HasPrefix(word, \"-\") {\n \t\t\t\twords = words[1:]\n \t\t\t\tif word == \"--\" {\n-\t\t\t\t\tenv = false\n+\t\t\t\t\twords = nil\n \t\t\t\t} else if (word == \"-u\" || word == \"--unset\" || word == \"-C\" || word == \"--chdir\") && len(words) > 0 {\n \t\t\t\t\twords = words[1:]\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Count loopback targets as remote under env",
+      "scenario": "Separate short option wraps a loopback command",
+      "step": "Then setup-remote-env-chdir-option: classifying \"env -C /tmp curl http://127.0.0.1:8080/health\" returns false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -89,7 +89,7 @@\n \t\t}\n \t\tswitch words[0] {\n \t\tcase \"curl\", \"wget\":\n-\t\t\tif initAnyRemoteURL(args) {\n+\t\t\tif env || initAnyRemoteURL(args) {\n \t\t\t\treturn true\n \t\t\t}\n \t\tcase \"git\":\n"
+        }
+      }
+    }
+  ]
+}

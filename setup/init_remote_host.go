@@ -35,7 +35,9 @@ func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool 
 			word := words[0]
 			if env && strings.HasPrefix(word, "-") {
 				words = words[1:]
-				if (word == "-u" || word == "--unset") && len(words) > 0 {
+				if word == "--" {
+					env = false
+				} else if (word == "-u" || word == "--unset" || word == "-C" || word == "--chdir") && len(words) > 0 {
 					words = words[1:]
 				}
 				continue
