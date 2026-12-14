@@ -1,0 +1,41 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_unset_variable.go": {
+        "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -42,6 +42,7 @@\n \t}\n \tisSpace := func(c byte) bool { return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r' || c == '\\v' || c == '\\f' }\n \tboundary := true\n+\tcommandStart := true\n \tsingle, double := false, false\n \ttype assignment struct {\n \t\tname  string\n@@ -79,13 +80,31 @@\n \t\tif atBoundary && !double {\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n \t\t\t\tpending = append(pending, assignment{n, depth, brace})\n-\t\t\t} else if n == \"for\" && i+3 < len(command) && isSpace(command[i+3]) {\n+\t\t\t} else if commandStart && n == \"for\" && i+3 < len(command) && isSpace(command[i+3]) {\n \t\t\t\tj := i + 3\n \t\t\t\tfor j < len(command) && isSpace(command[j]) {\n \t\t\t\t\tj++\n \t\t\t\t}\n \t\t\t\tif v := name(j); v != \"\" {\n \t\t\t\t\tset[v] = true\n+\t\t\t\t}\n+\t\t\t}\n+\t\t}\n+\t\tif !double {\n+\t\t\tswitch c {\n+\t\t\tcase ';', '&', '|', '\\n':\n+\t\t\t\tcommandStart = true\n+\t\t\tdefault:\n+\t\t\t\tif commandStart && !isSpace(c) {\n+\t\t\t\t\tn := name(i)\n+\t\t\t\t\tif end := i + len(n); end < len(command) && isSpace(command[end]) {\n+\t\t\t\t\t\tswitch n {\n+\t\t\t\t\t\tcase \"if\", \"then\", \"elif\", \"else\", \"while\", \"until\", \"do\":\n+\t\t\t\t\t\t\ti = end - 1\n+\t\t\t\t\t\t\tcontinue\n+\t\t\t\t\t\t}\n+\t\t\t\t\t}\n+\t\t\t\t\tcommandStart = (c == '{' || c == '!') && i+1 < len(command) && isSpace(command[i+1])\n \t\t\t\t}\n \t\t\t}\n \t\t}\n@@ -97,10 +116,12 @@\n \t\tcase c == '\"':\n \t\t\tdouble = !double\n \t\tcase c == '(' && (!double || i > 0 && command[i-1] == '$'):\n+\t\t\tcommandStart = true\n \t\t\tdepth++\n \t\t\tquotes = append(quotes, double)\n \t\t\tdouble = false\n \t\tcase c == ')' && !double && depth > 0:\n+\t\t\tcommandStart = false\n \t\t\tdepth--\n \t\t\tdouble = quotes[len(quotes)-1]\n \t\t\tquotes = quotes[:len(quotes)-1]\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Treat an argument as a loop declaration",
+      "scenario": "A for argument to echo does not set SECRET",
+      "step": "Then setup-unset-for-arg-position: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -80,7 +80,7 @@\n \t\tif atBoundary && !double {\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n \t\t\t\tpending = append(pending, assignment{n, depth, brace})\n-\t\t\t} else if commandStart && n == \"for\" && i+3 < len(command) && isSpace(command[i+3]) {\n+\t\t\t} else if n == \"for\" && i+3 < len(command) && isSpace(command[i+3]) {\n \t\t\t\tj := i + 3\n \t\t\t\tfor j < len(command) && isSpace(command[j]) {\n \t\t\t\t\tj++\n"
+        }
+      }
+    },
+    {
+      "name": "Miss the loop at the start of the input",
+      "scenario": "A loop starts the input",
+      "step": "Then setup-unset-for-arg-position: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -42,7 +42,7 @@\n \t}\n \tisSpace := func(c byte) bool { return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r' || c == '\\v' || c == '\\f' }\n \tboundary := true\n-\tcommandStart := true\n+\tcommandStart := false\n \tsingle, double := false, false\n \ttype assignment struct {\n \t\tname  string\n"
+        }
+      }
+    },
+    {
+      "name": "Miss the loop after a semicolon",
+      "scenario": "A loop starts after a semicolon",
+      "step": "Then setup-unset-for-arg-position: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -92,7 +92,7 @@\n \t\t}\n \t\tif !double {\n \t\t\tswitch c {\n-\t\t\tcase ';', '&', '|', '\\n':\n+\t\t\tcase '&', '|', '\\n':\n \t\t\t\tcommandStart = true\n \t\t\tdefault:\n \t\t\t\tif commandStart && !isSpace(c) {\n"
+        }
+      }
+    }
+  ]
+}

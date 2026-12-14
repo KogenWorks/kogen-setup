@@ -1,0 +1,20 @@
+package setup
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"testing"
+)
+
+func TestSetupUnsetForArgPositionAcceptance(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 1 {
+		t.Fatalf("TestSetupUnsetForArgPositionAcceptance in ./setup: got %q, want one command", args)
+	}
+	out, err := json.Marshal(append([]string{}, initUnsetVariables(args[0], nil)...))
+	if err != nil {
+		t.Fatalf("TestSetupUnsetForArgPositionAcceptance in ./setup: got %v, want a JSON array", err)
+	}
+	fmt.Printf("unset-variables=%s\n", out)
+}

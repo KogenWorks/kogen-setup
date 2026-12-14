@@ -42,6 +42,7 @@ func initUnsetVariables(command string, env []string) []string {
 	}
 	isSpace := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' }
 	boundary := true
+	commandPosition := true
 	single, double := false, false
 	type assignment struct {
 		name  string
@@ -52,6 +53,9 @@ func initUnsetVariables(command string, env []string) []string {
 	depth := 0
 	brace := 0
 	var quotes []bool
+	var positions []bool
+	commandBrace := 0
+	var commandBraces []int
 	for i := 0; i < len(command); i++ {
 		c := command[i]
 		if single {
@@ -76,16 +80,31 @@ func initUnsetVariables(command string, env []string) []string {
 			}
 			continue
 		}
+		if !double && brace == commandBrace && (c == ';' || c == '&' || c == '|' || c == '\n') {
+			commandPosition = true
+		}
 		if atBoundary && !double {
 			if n := name(i); n != "" && i+len(n) < len(command) && command[i+len(n)] == '=' {
 				pending = append(pending, assignment{n, depth, brace})
-			} else if n == "for" && i+3 < len(command) && isSpace(command[i+3]) {
+			} else if n == "for" && commandPosition && brace == commandBrace && i+3 < len(command) && isSpace(command[i+3]) {
 				j := i + 3
 				for j < len(command) && isSpace(command[j]) {
 					j++
 				}
 				if v := name(j); v != "" {
 					set[v] = true
+				}
+			}
+			if !boundary && brace == commandBrace {
+				n := name(i)
+				if n == "" || i+len(n) >= len(command) || command[i+len(n)] != '=' {
+					keyword := commandPosition && i+len(n) < len(command) && isSpace(command[i+len(n)])
+					switch n {
+					case "if", "then", "elif", "else", "while", "until", "do":
+					default:
+						keyword = false
+					}
+					commandPosition = keyword || commandPosition && (c == '{' || c == '!') && i+1 < len(command) && isSpace(command[i+1])
 				}
 			}
 		}
@@ -97,10 +116,18 @@ func initUnsetVariables(command string, env []string) []string {
 		case c == '"':
 			double = !double
 		case c == '(' && (!double || i > 0 && command[i-1] == '$'):
+			positions = append(positions, commandPosition)
+			commandBraces = append(commandBraces, commandBrace)
+			commandBrace = brace
+			commandPosition = true
 			depth++
 			quotes = append(quotes, double)
 			double = false
 		case c == ')' && !double && depth > 0:
+			commandPosition = positions[len(positions)-1]
+			positions = positions[:len(positions)-1]
+			commandBrace = commandBraces[len(commandBraces)-1]
+			commandBraces = commandBraces[:len(commandBraces)-1]
 			depth--
 			double = quotes[len(quotes)-1]
 			quotes = quotes[:len(quotes)-1]
