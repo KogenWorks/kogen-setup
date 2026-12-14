@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_remote_host.go": {
+        "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -407,27 +407,25 @@\n \t\t\t\ti++\n \t\t\t\tjump = args[i]\n \t\t\t}\n-\t\t\tif strings.EqualFold(jump, \"none\") {\n-\t\t\t\tcontinue\n-\t\t\t}\n-\t\t\tfor _, host := range strings.Split(jump, \",\") {\n-\t\t\t\tif j := strings.LastIndex(host, \"@\"); j >= 0 {\n-\t\t\t\t\thost = host[j+1:]\n-\t\t\t\t}\n-\t\t\t\tif strings.HasPrefix(host, \"[\") {\n-\t\t\t\t\tif j := strings.Index(host, \"]\"); j >= 0 {\n-\t\t\t\t\t\thost = host[:j+1]\n-\t\t\t\t\t}\n-\t\t\t\t} else if j := strings.LastIndex(host, \":\"); j >= 0 {\n-\t\t\t\t\thost = host[:j]\n-\t\t\t\t}\n-\t\t\t\tif host != \"\" && !strings.Contains(host, \"/\") && !initDynamic(host) && !initLoopbackHost(host) {\n+\t\t\tif initRemoteSSHJump(jump) {\n+\t\t\t\treturn true\n+\t\t\t}\n+\t\t\tcontinue\n+\t\t}\n+\t\tif command == \"ssh\" && strings.HasPrefix(arg, \"-o\") {\n+\t\t\toption := arg[2:]\n+\t\t\tif option == \"\" && i+1 < len(args) {\n+\t\t\t\ti++\n+\t\t\t\toption = args[i]\n+\t\t\t}\n+\t\t\tif split := strings.IndexAny(option, \"= \\t\"); split >= 0 && strings.EqualFold(option[:split], \"ProxyJump\") {\n+\t\t\t\tif initRemoteSSHJump(strings.TrimSpace(option[split+1:])) {\n \t\t\t\t\treturn true\n \t\t\t\t}\n \t\t\t}\n \t\t\tcontinue\n \t\t}\n-\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n+\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-p\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n \t\t\tcontinue\n \t\t}\n@@ -444,3 +442,25 @@\n \t}\n \treturn false\n }\n+\n+func initRemoteSSHJump(jump string) bool {\n+\tif strings.EqualFold(jump, \"none\") {\n+\t\treturn false\n+\t}\n+\tfor _, host := range strings.Split(jump, \",\") {\n+\t\tif j := strings.LastIndex(host, \"@\"); j >= 0 {\n+\t\t\thost = host[j+1:]\n+\t\t}\n+\t\tif strings.HasPrefix(host, \"[\") {\n+\t\t\tif j := strings.Index(host, \"]\"); j >= 0 {\n+\t\t\t\thost = host[:j+1]\n+\t\t\t}\n+\t\t} else if j := strings.LastIndex(host, \":\"); j >= 0 {\n+\t\t\thost = host[:j]\n+\t\t}\n+\t\tif host != \"\" && !strings.Contains(host, \"/\") && !initDynamic(host) && !initLoopbackHost(host) {\n+\t\t\treturn true\n+\t\t}\n+\t}\n+\treturn false\n+}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Ignore separate ProxyJump arguments",
+      "scenario": "A separate ProxyJump option names a remote jump",
+      "step": "Then setup-ssh-o-proxyjump-remote-host: classifying \"ssh -o ProxyJump=bastion.example.com localhost\" reports true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -416,7 +416,7 @@\n \t\t\toption := arg[2:]\n \t\t\tif option == \"\" && i+1 < len(args) {\n \t\t\t\ti++\n-\t\t\t\toption = args[i]\n+\t\t\t\tcontinue\n \t\t\t}\n \t\t\tif split := strings.IndexAny(option, \"= \\t\"); split >= 0 && strings.EqualFold(option[:split], \"ProxyJump\") {\n \t\t\t\tif initRemoteSSHJump(strings.TrimSpace(option[split+1:])) {\n"
+        }
+      }
+    },
+    {
+      "name": "Ignore attached ProxyJump arguments",
+      "scenario": "An attached ProxyJump option names a remote jump",
+      "step": "Then setup-ssh-o-proxyjump-remote-host: classifying \"ssh -oProxyJump=bastion.example.com localhost\" reports true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -414,6 +414,9 @@\n \t\t}\n \t\tif command == \"ssh\" && strings.HasPrefix(arg, \"-o\") {\n \t\t\toption := arg[2:]\n+\t\t\tif option != \"\" {\n+\t\t\t\tcontinue\n+\t\t\t}\n \t\t\tif option == \"\" && i+1 < len(args) {\n \t\t\t\ti++\n \t\t\t\toption = args[i]\n"
+        }
+      }
+    },
+    {
+      "name": "Inspect only the first hop",
+      "scenario": "A remote jump follows a loopback jump",
+      "step": "Then setup-ssh-o-proxyjump-remote-host: classifying \"ssh -o ProxyJump=127.0.0.1,bastion.example.com localhost\" reports true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -447,7 +447,7 @@\n \tif strings.EqualFold(jump, \"none\") {\n \t\treturn false\n \t}\n-\tfor _, host := range strings.Split(jump, \",\") {\n+\tfor _, host := range strings.Split(jump, \",\")[:1] {\n \t\tif j := strings.LastIndex(host, \"@\"); j >= 0 {\n \t\t\thost = host[j+1:]\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Require the exact case of ProxyJump",
+      "scenario": "The ProxyJump option name is case insensitive",
+      "step": "Then setup-ssh-o-proxyjump-remote-host: classifying \"ssh -o pRoXyJuMp=bastion.example.com localhost\" reports true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -418,7 +418,7 @@\n \t\t\t\ti++\n \t\t\t\toption = args[i]\n \t\t\t}\n-\t\t\tif split := strings.IndexAny(option, \"= \\t\"); split >= 0 && strings.EqualFold(option[:split], \"ProxyJump\") {\n+\t\t\tif split := strings.IndexAny(option, \"= \\t\"); split >= 0 && option[:split] == \"ProxyJump\" {\n \t\t\t\tif initRemoteSSHJump(strings.TrimSpace(option[split+1:])) {\n \t\t\t\t\treturn true\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Accept only equals as the delimiter",
+      "scenario": "A space separates ProxyJump from its value in one option argument",
+      "step": "Then setup-ssh-o-proxyjump-remote-host: classifying \"ssh -o \\\"ProxyJump bastion.example.com\\\" localhost\" reports true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -418,7 +418,7 @@\n \t\t\t\ti++\n \t\t\t\toption = args[i]\n \t\t\t}\n-\t\t\tif split := strings.IndexAny(option, \"= \\t\"); split >= 0 && strings.EqualFold(option[:split], \"ProxyJump\") {\n+\t\t\tif split := strings.IndexByte(option, '='); split >= 0 && strings.EqualFold(option[:split], \"ProxyJump\") {\n \t\t\t\tif initRemoteSSHJump(strings.TrimSpace(option[split+1:])) {\n \t\t\t\t\treturn true\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Recognize only lowercase none",
+      "scenario": "Mixed-case none also disables jumping",
+      "step": "Then setup-ssh-o-proxyjump-remote-host: classifying \"ssh -oProxyJump=NoNe localhost\" reports false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -444,7 +444,7 @@\n }\n \n func initRemoteSSHJump(jump string) bool {\n-\tif strings.EqualFold(jump, \"none\") {\n+\tif jump == \"none\" {\n \t\treturn false\n \t}\n \tfor _, host := range strings.Split(jump, \",\") {\n"
+        }
+      }
+    },
+    {
+      "name": "Count loopback IPv6 with a port as remote",
+      "scenario": "A loopback chain with a login and port stays local",
+      "step": "Then setup-ssh-o-proxyjump-remote-host: classifying \"ssh -o ProxyJump=127.0.0.1,user@[::1]:2222 localhost\" reports false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -453,7 +453,9 @@\n \t\t}\n \t\tif strings.HasPrefix(host, \"[\") {\n \t\t\tif j := strings.Index(host, \"]\"); j >= 0 {\n-\t\t\t\thost = host[:j+1]\n+\t\t\t\tif j+1 == len(host) {\n+\t\t\t\t\thost = host[:j+1]\n+\t\t\t\t}\n \t\t\t}\n \t\t} else if j := strings.LastIndex(host, \":\"); j >= 0 {\n \t\t\thost = host[:j]\n"
+        }
+      }
+    }
+  ]
+}

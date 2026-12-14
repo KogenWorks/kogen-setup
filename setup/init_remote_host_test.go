@@ -13,6 +13,20 @@ func TestInitContactsRemoteHost(t *testing.T) {
 		command string
 		remote  bool
 	}{
+		{"ssh -o ProxyJump=bastion.example.com localhost", true},
+		{"ssh -o ProxyJump=user@bastion.example.com:2222 localhost", true},
+		{"ssh -o ProxyJump=127.0.0.1,bastion.example.com localhost", true},
+		{"ssh -oProxyJump=bastion.example.com localhost", true},
+		{"ssh -o pRoXyJuMp=bastion.example.com localhost", true},
+		{`ssh -o "ProxyJump bastion.example.com" localhost`, true},
+		{`ssh -o"ProxyJump bastion.example.com" localhost`, true},
+		{`ssh -o"ProxyJump=localhost" example.com`, true},
+		{`ssh -o"ProxyJump=none" localhost`, false},
+		{"ssh -o ProxyJump=none localhost", false},
+		{"ssh -oProxyJump=NoNe localhost", false},
+		{"ssh -o ProxyJump=127.0.0.1,user@[::1]:2222 localhost", false},
+		{"ssh -o ProxyJump=localhost example.com", true},
+		{"ssh -o ProxyJump=none example.com", true},
 		{"ssh -S /tmp/ctl example.com", true},
 		{"ssh -E /tmp/ssh.log example.com", true},
 		{"ping -S 127.0.0.1 example.com", true},

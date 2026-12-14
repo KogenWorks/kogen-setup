@@ -401,11 +401,23 @@ func initGitRepository(action string, args []string) string {
 func initRemotePositional(command string, args []string) bool {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if command == "ssh" && strings.HasPrefix(arg, "-J") {
-			jump := arg[2:]
-			if jump == "" && i+1 < len(args) {
-				i++
-				jump = args[i]
+		if command == "ssh" && (strings.HasPrefix(arg, "-J") || strings.HasPrefix(arg, "-o")) {
+			jump := ""
+			if strings.HasPrefix(arg, "-J") {
+				jump = arg[2:]
+				if jump == "" && i+1 < len(args) {
+					i++
+					jump = args[i]
+				}
+			} else {
+				option := initUnquote(arg[2:])
+				if option == "" && i+1 < len(args) {
+					i++
+					option = args[i]
+				}
+				if j := strings.IndexAny(option, "= \t"); j >= 0 && strings.EqualFold(option[:j], "ProxyJump") {
+					jump = strings.TrimLeft(option[j+1:], " \t")
+				}
 			}
 			if strings.EqualFold(jump, "none") {
 				continue
