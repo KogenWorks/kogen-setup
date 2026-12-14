@@ -73,9 +73,11 @@ func initCredentialLiteral(command string) (string, bool) {
 		}
 		header := trimmed
 		headerStart := strings.Index(text, trimmed)
+		proxyUnquoted := false
 		if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {
 			quoted := text[eq+1] == '\'' || text[eq+1] == '"'
-			if text[:eq] == "--header" || text[:eq] == "-H" || (strings.HasPrefix(text, "--") && quoted) {
+			proxyUnquoted = text[:eq] == "--proxy-header" && !quoted
+			if text[:eq] == "--header" || text[:eq] == "-H" || proxyUnquoted || (strings.HasPrefix(text, "--") && quoted) {
 				headerStart = eq + 1
 				if quoted {
 					headerStart++
@@ -87,18 +89,33 @@ func initCredentialLiteral(command string) (string, bool) {
 		// an assignment or flag whose whole value follows the "=".
 		if colon := strings.Index(header, ":"); colon >= 0 && !strings.Contains(header[:colon], "=") && isName(header[:colon]) {
 			offset := headerStart + colon + 1
-			for offset < len(text) && (text[offset] == ' ' || text[offset] == '\t') {
-				offset++
+			for offset < len(text) {
+				if proxyUnquoted && text[offset] == '\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\t') {
+					offset += 2
+				} else if text[offset] == ' ' || text[offset] == '\t' {
+					offset++
+				} else {
+					break
+				}
 			}
 			if strings.EqualFold(header[:colon], "Authorization") || strings.EqualFold(header[:colon], "Proxy-Authorization") {
 				end := offset
 				for end < len(text) && text[end] != ' ' && text[end] != '\t' {
+					if proxyUnquoted && text[end] == '\\' && end+1 < len(text) && (text[end+1] == ' ' || text[end+1] == '\t') {
+						break
+					}
 					end++
 				}
 				if end < len(text) && (strings.EqualFold(text[offset:end], "Basic") || strings.EqualFold(text[offset:end], "Token") || strings.EqualFold(text[offset:end], "Bearer")) {
 					offset = end
-					for offset < len(text) && (text[offset] == ' ' || text[offset] == '\t') {
-						offset++
+					for offset < len(text) {
+						if proxyUnquoted && text[offset] == '\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\t') {
+							offset += 2
+						} else if text[offset] == ' ' || text[offset] == '\t' {
+							offset++
+						} else {
+							break
+						}
 					}
 				}
 			} else if strings.HasPrefix(strings.ToLower(text[offset:]), "bearer ") {

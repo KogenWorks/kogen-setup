@@ -7,6 +7,19 @@ func TestInitCredentialLiteralHeaderEquals(t *testing.T) {
 		name, command, output string
 		found                 bool
 	}{
+		{"proxy empty", `curl --proxy-header=Authorization:`, `curl --proxy-header=Authorization:`, false},
+		{"proxy spaced scheme", `curl --proxy-header=Authorization:\ Bearer\ secret next`, `curl --proxy-header=Authorization:\ Bearer\ *** next`, true},
+		{"proxy spaced environment", `curl --proxy-header=Authorization:\ $TOKEN`, `curl --proxy-header=Authorization:\ $TOKEN`, false},
+		{"proxy spaced scheme environment", `curl --proxy-header=Authorization:\ Bearer\ ${TOKEN}`, `curl --proxy-header=Authorization:\ Bearer\ ${TOKEN}`, false},
+		{"proxy environment and literal", `curl --proxy-header=Authorization:$TOKEN --password=secret`, `curl --proxy-header=Authorization:$TOKEN --password=***`, true},
+		{"proxy literal", `curl --proxy-header=Proxy-Authorization:secret https://example.com`, `curl --proxy-header=Proxy-Authorization:*** https://example.com`, true},
+		{"proxy bearer", `curl --proxy-header=Authorization:Bearer\ secret https://example.com`, `curl --proxy-header=Authorization:Bearer\ *** https://example.com`, true},
+		{"proxy basic", `curl --proxy-header=Proxy-Authorization:Basic\ secret https://example.com`, `curl --proxy-header=Proxy-Authorization:Basic\ *** https://example.com`, true},
+		{"proxy token", `curl --proxy-header=Proxy-Authorization:Token\ secret https://example.com`, `curl --proxy-header=Proxy-Authorization:Token\ *** https://example.com`, true},
+		{"proxy environment", `curl --proxy-header=Proxy-Authorization:$TOKEN https://example.com`, `curl --proxy-header=Proxy-Authorization:$TOKEN https://example.com`, false},
+		{"proxy scheme environment", `curl --proxy-header=Authorization:Bearer\ ${TOKEN} https://example.com`, `curl --proxy-header=Authorization:Bearer\ ${TOKEN} https://example.com`, false},
+		{"proxy mixed case", `curl --proxy-header=pRoXy-AuThOrIzAtIoN:bEaReR\ secret`, `curl --proxy-header=pRoXy-AuThOrIzAtIoN:bEaReR\ ***`, true},
+		{"proxy api key", `curl --proxy-header=X-Api-Key:secret`, `curl --proxy-header=X-Api-Key:***`, true},
 		{"bearer", `curl --header="Authorization: Bearer s3cret" https://example.com`, `curl --header="Authorization: Bearer ***" https://example.com`, true},
 		{"api key", `curl --header='X-API-Key: s3cret' https://example.com`, `curl --header='X-API-Key: ***' https://example.com`, true},
 		{"basic", `curl --header="Authorization: Basic s3cret" https://example.com`, `curl --header="Authorization: Basic ***" https://example.com`, true},

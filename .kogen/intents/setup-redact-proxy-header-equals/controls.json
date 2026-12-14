@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -72,10 +72,12 @@\n \t\t\tcontinue\n \t\t}\n \t\theader := trimmed\n+\t\tproxyEquals := false\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n-\t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || (strings.HasPrefix(text, \"--\") && quoted) {\n+\t\t\tproxyEquals = text[:eq] == \"--proxy-header\" && !quoted\n+\t\t\tif proxyEquals || text[:eq] == \"--header\" || text[:eq] == \"-H\" || (strings.HasPrefix(text, \"--\") && quoted) {\n \t\t\t\theaderStart = eq + 1\n \t\t\t\tif quoted {\n \t\t\t\t\theaderStart++\n@@ -85,20 +87,32 @@\n \t\t}\n \t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n \t\t// an assignment or flag whose whole value follows the \"=\".\n+\t\tspaceWidth := func(i int) int {\n+\t\t\tif i >= len(text) {\n+\t\t\t\treturn 0\n+\t\t\t}\n+\t\t\tif text[i] == ' ' || text[i] == '\\t' {\n+\t\t\t\treturn 1\n+\t\t\t}\n+\t\t\tif proxyEquals && text[i] == '\\\\' && i+1 < len(text) && (text[i+1] == ' ' || text[i+1] == '\\t') {\n+\t\t\t\treturn 2\n+\t\t\t}\n+\t\t\treturn 0\n+\t\t}\n \t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n \t\t\toffset := headerStart + colon + 1\n-\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n-\t\t\t\toffset++\n+\t\t\tfor width := spaceWidth(offset); width != 0; width = spaceWidth(offset) {\n+\t\t\t\toffset += width\n \t\t\t}\n \t\t\tif strings.EqualFold(header[:colon], \"Authorization\") || strings.EqualFold(header[:colon], \"Proxy-Authorization\") {\n \t\t\t\tend := offset\n-\t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n+\t\t\t\tfor end < len(text) && spaceWidth(end) == 0 {\n \t\t\t\t\tend++\n \t\t\t\t}\n \t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n-\t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n-\t\t\t\t\t\toffset++\n+\t\t\t\t\tfor width := spaceWidth(offset); width != 0; width = spaceWidth(offset) {\n+\t\t\t\t\t\toffset += width\n \t\t\t\t\t}\n \t\t\t\t}\n \t\t\t} else if strings.HasPrefix(strings.ToLower(text[offset:]), \"bearer \") {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Unquoted proxy flag is not recognized",
+      "scenario": "Scan an unquoted equals-form proxy header",
+      "step": "Then setup-redact-proxy-header-equals: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -77,7 +77,7 @@\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n \t\t\tproxyEquals = text[:eq] == \"--proxy-header\" && !quoted\n-\t\t\tif proxyEquals || text[:eq] == \"--header\" || text[:eq] == \"-H\" || (strings.HasPrefix(text, \"--\") && quoted) {\n+\t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || (strings.HasPrefix(text, \"--\") && quoted) {\n \t\t\t\theaderStart = eq + 1\n \t\t\t\tif quoted {\n \t\t\t\t\theaderStart++\n"
+        }
+      }
+    },
+    {
+      "name": "Unschemed proxy credentials are not redacted",
+      "scenario": "Scan an unquoted equals-form proxy header",
+      "step": "Then setup-redact-proxy-header-equals: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -114,6 +114,8 @@\n \t\t\t\t\tfor width := spaceWidth(offset); width != 0; width = spaceWidth(offset) {\n \t\t\t\t\t\toffset += width\n \t\t\t\t\t}\n+\t\t\t\t} else if proxyEquals {\n+\t\t\t\t\tcontinue\n \t\t\t\t}\n \t\t\t} else if strings.HasPrefix(strings.ToLower(text[offset:]), \"bearer \") {\n \t\t\t\toffset += len(\"bearer \")\n"
+        }
+      }
+    },
+    {
+      "name": "Basic scheme is redacted with the credential",
+      "scenario": "Scan an unquoted equals-form proxy header",
+      "step": "Then setup-redact-proxy-header-equals: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -109,7 +109,7 @@\n \t\t\t\tfor end < len(text) && spaceWidth(end) == 0 {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && ((!proxyEquals && strings.EqualFold(text[offset:end], \"Basic\")) || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor width := spaceWidth(offset); width != 0; width = spaceWidth(offset) {\n \t\t\t\t\t\toffset += width\n"
+        }
+      }
+    },
+    {
+      "name": "Token scheme is redacted with the credential",
+      "scenario": "Scan an unquoted equals-form proxy header",
+      "step": "Then setup-redact-proxy-header-equals: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -109,7 +109,7 @@\n \t\t\t\tfor end < len(text) && spaceWidth(end) == 0 {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || (!proxyEquals && strings.EqualFold(text[offset:end], \"Token\")) || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor width := spaceWidth(offset); width != 0; width = spaceWidth(offset) {\n \t\t\t\t\t\toffset += width\n"
+        }
+      }
+    },
+    {
+      "name": "Bearer scheme is redacted with the credential",
+      "scenario": "Scan an unquoted equals-form proxy header",
+      "step": "Then setup-redact-proxy-header-equals: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -109,7 +109,7 @@\n \t\t\t\tfor end < len(text) && spaceWidth(end) == 0 {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || (!proxyEquals && strings.EqualFold(text[offset:end], \"Bearer\"))) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor width := spaceWidth(offset); width != 0; width = spaceWidth(offset) {\n \t\t\t\t\t\toffset += width\n"
+        }
+      }
+    },
+    {
+      "name": "An unschemed environment reference is redacted",
+      "scenario": "Scan an unquoted equals-form proxy header",
+      "step": "Then setup-redact-proxy-header-equals: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -125,7 +125,11 @@\n \t\t\tfor end > offset && (text[end-1] == ' ' || text[end-1] == '\\t') {\n \t\t\t\tend--\n \t\t\t}\n-\t\t\tadd(w.start+offset, w.start+end)\n+\t\t\tif proxyEquals && offset == headerStart+colon+1 && environmentValue.MatchString(text[offset:end]) {\n+\t\t\t\tspans = append(spans, credentialSpan{w.start + offset, w.start + end})\n+\t\t\t} else {\n+\t\t\t\tadd(w.start+offset, w.start+end)\n+\t\t\t}\n \t\t\tcontinue\n \t\t}\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 {\n"
+        }
+      }
+    },
+    {
+      "name": "An environment reference after a scheme is redacted",
+      "scenario": "Scan an unquoted equals-form proxy header",
+      "step": "Then setup-redact-proxy-header-equals: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -125,7 +125,11 @@\n \t\t\tfor end > offset && (text[end-1] == ' ' || text[end-1] == '\\t') {\n \t\t\t\tend--\n \t\t\t}\n-\t\t\tadd(w.start+offset, w.start+end)\n+\t\t\tif proxyEquals && offset > headerStart+colon+1 && environmentValue.MatchString(text[offset:end]) {\n+\t\t\t\tspans = append(spans, credentialSpan{w.start + offset, w.start + end})\n+\t\t\t} else {\n+\t\t\t\tadd(w.start+offset, w.start+end)\n+\t\t\t}\n \t\t\tcontinue\n \t\t}\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 {\n"
+        }
+      }
+    }
+  ]
+}
