@@ -44,3 +44,28 @@ func TestValidateCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestInitCredentialLiteralAuthorization(t *testing.T) {
+	cases := []struct {
+		name, command, output string
+		found                 bool
+	}{
+		{"basic env", `curl -H "Authorization: Basic $BASIC_TOKEN" https://example.com`, `curl -H "Authorization: Basic $BASIC_TOKEN" https://example.com`, false},
+		{"token env", `curl -H "Authorization: Token $API_TOKEN" https://example.com`, `curl -H "Authorization: Token $API_TOKEN" https://example.com`, false},
+		{"bearer env", `curl -H "Authorization: Bearer   $API_TOKEN" https://example.com`, `curl -H "Authorization: Bearer   $API_TOKEN" https://example.com`, false},
+		{"basic braced", "curl -H \"Authorization: bAsIc\t${BASIC_TOKEN}\" https://example.com", "curl -H \"Authorization: bAsIc\t${BASIC_TOKEN}\" https://example.com", false},
+		{"token braced", "curl -H \"Authorization: tOkEn \t ${API_TOKEN}\" https://example.com", "curl -H \"Authorization: tOkEn \t ${API_TOKEN}\" https://example.com", false},
+		{"bearer braced", "curl -H \"Authorization: bEaReR\t${API_TOKEN}\" https://example.com", "curl -H \"Authorization: bEaReR\t${API_TOKEN}\" https://example.com", false},
+		{"basic literal", `curl -H "Authorization: Basic abc123" https://example.com`, `curl -H "Authorization: Basic ***" https://example.com`, true},
+		{"token literal", "curl -H \"Authorization: tOkEn\t abc123\" https://example.com", "curl -H \"Authorization: tOkEn\t ***\" https://example.com", true},
+		{"bearer literal", "curl -H \"Authorization: bEaReR\t abc123\" https://example.com", "curl -H \"Authorization: bEaReR\t ***\" https://example.com", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			output, found := initCredentialLiteral(tc.command)
+			if output != tc.output || found != tc.found {
+				t.Errorf("got (%q, %t), want (%q, %t)", output, found, tc.output, tc.found)
+			}
+		})
+	}
+}

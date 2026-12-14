@@ -78,7 +78,18 @@ func initCredentialLiteral(command string) (string, bool) {
 			for offset < len(text) && (text[offset] == ' ' || text[offset] == '\t') {
 				offset++
 			}
-			if strings.HasPrefix(strings.ToLower(text[offset:]), "bearer ") {
+			if strings.EqualFold(trimmed[:colon], "Authorization") {
+				end := offset
+				for end < len(text) && text[end] != ' ' && text[end] != '\t' {
+					end++
+				}
+				if end < len(text) && (strings.EqualFold(text[offset:end], "Basic") || strings.EqualFold(text[offset:end], "Token") || strings.EqualFold(text[offset:end], "Bearer")) {
+					offset = end
+					for offset < len(text) && (text[offset] == ' ' || text[offset] == '\t') {
+						offset++
+					}
+				}
+			} else if strings.HasPrefix(strings.ToLower(text[offset:]), "bearer ") {
 				offset += len("bearer ")
 			}
 			add(w.start+offset, w.end)

@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -78,7 +78,17 @@\n \t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\toffset++\n \t\t\t}\n-\t\t\tif strings.HasPrefix(strings.ToLower(text[offset:]), \"bearer \") {\n+\t\t\tif strings.EqualFold(trimmed[:colon], \"Authorization\") {\n+\t\t\t\tif scheme := strings.IndexAny(text[offset:], \" \\t\"); scheme >= 0 {\n+\t\t\t\t\tswitch strings.ToLower(text[offset : offset+scheme]) {\n+\t\t\t\t\tcase \"basic\", \"token\", \"bearer\":\n+\t\t\t\t\t\toffset += scheme\n+\t\t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n+\t\t\t\t\t\t\toffset++\n+\t\t\t\t\t\t}\n+\t\t\t\t\t}\n+\t\t\t\t}\n+\t\t\t} else if strings.HasPrefix(strings.ToLower(text[offset:]), \"bearer \") {\n \t\t\t\toffset += len(\"bearer \")\n \t\t\t}\n \t\t\tadd(w.start+offset, w.end)\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Basic and Token environment references are called literals",
+      "scenario": "Authorization environment references are not literals",
+      "step": "Then setup-init-credentials-auth-scheme-env: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -82,9 +82,13 @@\n \t\t\t\tif scheme := strings.IndexAny(text[offset:], \" \\t\"); scheme >= 0 {\n \t\t\t\t\tswitch strings.ToLower(text[offset : offset+scheme]) {\n \t\t\t\t\tcase \"basic\", \"token\", \"bearer\":\n+\t\t\t\t\t\tschemeStart := offset\n \t\t\t\t\t\toffset += scheme\n \t\t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\t\toffset++\n+\t\t\t\t\t\t}\n+\t\t\t\t\t\tif !strings.EqualFold(text[schemeStart:schemeStart+scheme], \"Bearer\") && environmentValue.MatchString(strings.Trim(text[offset:], \"\\\"'\")) {\n+\t\t\t\t\t\t\toffset = schemeStart\n \t\t\t\t\t\t}\n \t\t\t\t\t}\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Authentication scheme matching is case-sensitive",
+      "scenario": "Authorization environment references are not literals",
+      "step": "Then setup-init-credentials-auth-scheme-env: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -80,8 +80,8 @@\n \t\t\t}\n \t\t\tif strings.EqualFold(trimmed[:colon], \"Authorization\") {\n \t\t\t\tif scheme := strings.IndexAny(text[offset:], \" \\t\"); scheme >= 0 {\n-\t\t\t\t\tswitch strings.ToLower(text[offset : offset+scheme]) {\n-\t\t\t\t\tcase \"basic\", \"token\", \"bearer\":\n+\t\t\t\t\tswitch text[offset : offset+scheme] {\n+\t\t\t\t\tcase \"Basic\", \"Token\", \"Bearer\":\n \t\t\t\t\t\toffset += scheme\n \t\t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\t\toffset++\n"
+        }
+      }
+    },
+    {
+      "name": "Only one ASCII space after the scheme is consumed",
+      "scenario": "Authorization environment references are not literals",
+      "step": "Then setup-init-credentials-auth-scheme-env: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -82,9 +82,8 @@\n \t\t\t\tif scheme := strings.IndexAny(text[offset:], \" \\t\"); scheme >= 0 {\n \t\t\t\t\tswitch strings.ToLower(text[offset : offset+scheme]) {\n \t\t\t\t\tcase \"basic\", \"token\", \"bearer\":\n-\t\t\t\t\t\toffset += scheme\n-\t\t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n-\t\t\t\t\t\t\toffset++\n+\t\t\t\t\t\tif text[offset+scheme] == ' ' {\n+\t\t\t\t\t\t\toffset += scheme + 1\n \t\t\t\t\t\t}\n \t\t\t\t\t}\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Redaction removes the scheme along with the literal",
+      "scenario": "Authorization literal redaction preserves the scheme",
+      "step": "Then setup-init-credentials-auth-scheme-env: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -82,9 +82,13 @@\n \t\t\t\tif scheme := strings.IndexAny(text[offset:], \" \\t\"); scheme >= 0 {\n \t\t\t\t\tswitch strings.ToLower(text[offset : offset+scheme]) {\n \t\t\t\t\tcase \"basic\", \"token\", \"bearer\":\n+\t\t\t\t\t\tschemeStart := offset\n \t\t\t\t\t\toffset += scheme\n \t\t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\t\toffset++\n+\t\t\t\t\t\t}\n+\t\t\t\t\t\tif !environmentValue.MatchString(strings.Trim(text[offset:], \"\\\"'\")) {\n+\t\t\t\t\t\t\toffset = schemeStart\n \t\t\t\t\t\t}\n \t\t\t\t\t}\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "URL passwords are not detected",
+      "scenario": "Existing credential forms retain their results",
+      "step": "Then setup-init-credentials-auth-scheme-env: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -26,9 +26,6 @@\n \t\tif start < end && !environmentValue.MatchString(command[start:end]) {\n \t\t\tspans = append(spans, credentialSpan{start, end})\n \t\t}\n-\t}\n-\tfor _, m := range credentialURL.FindAllStringSubmatchIndex(command, -1) {\n-\t\tadd(m[2], m[3])\n \t}\n \t// Shell words retain their offsets; quotes group spaces but remain in the word.\n \tvar words []credentialSpan\n"
+        }
+      }
+    },
+    {
+      "name": "Equals-form credential values are not detected",
+      "scenario": "Existing credential forms retain their results",
+      "step": "Then setup-init-credentials-auth-scheme-env: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -96,7 +96,6 @@\n \t\t}\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 {\n \t\t\tif isName(strings.Trim(text[:eq], \"\\\"'\")) {\n-\t\t\t\tadd(w.start+eq+1, w.end)\n \t\t\t}\n \t\t} else if isName(trimmed) && i+1 < len(words) {\n \t\t\tnext := words[i+1]\n"
+        }
+      }
+    },
+    {
+      "name": "Two-word flag credential values are not detected",
+      "scenario": "Existing credential forms retain their results",
+      "step": "Then setup-init-credentials-auth-scheme-env: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -102,7 +102,6 @@\n \t\t\tnext := words[i+1]\n \t\t\t// A separator ends a command, not a name/value pair.\n \t\t\tif !strings.ContainsAny(command[w.end:next.start], \";|&\\n\\r\") {\n-\t\t\t\tadd(next.start, next.end)\n \t\t\t}\n \t\t}\n \t}\n"
+        }
+      }
+    }
+  ]
+}
