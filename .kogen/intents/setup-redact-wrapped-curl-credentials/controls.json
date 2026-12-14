@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -65,16 +65,22 @@\n \t\twords = append(words, credentialSpan{start, i})\n \t}\n \tisName := func(s string) bool { return credentialName.MatchString(s) || authTokenName.MatchString(s) }\n-\tcurl, atStart := false, true\n+\tcurl := false\n+\tcurlWord := -1\n \tuserValue := -1\n \tfor i, w := range words {\n \t\ttext := command[w.start:w.end]\n \t\ttrimmed := strings.Trim(text, \"\\\"'\")\n-\t\tif i > 0 && strings.ContainsAny(command[words[i-1].end:w.start], \";|&\\n\\r()\") {\n-\t\t\tcurl, atStart = false, true\n-\t\t}\n-\t\tif atStart && !initAssignmentRE.MatchString(trimmed) {\n-\t\t\tcurl, atStart = trimmed[strings.LastIndexByte(trimmed, '/')+1:] == \"curl\", false\n+\t\tif i == 0 || strings.ContainsAny(command[words[i-1].end:w.start], \";|&\\n\\r()\") {\n+\t\t\tcurl, userValue = false, -1\n+\t\t\tend := i + 1\n+\t\t\tfor end < len(words) && !strings.ContainsAny(command[words[end-1].end:words[end].start], \";|&\\n\\r()\") {\n+\t\t\t\tend++\n+\t\t\t}\n+\t\t\tcurlWord = initCredentialCurlWord(command, words[:end], i)\n+\t\t}\n+\t\tif i == curlWord {\n+\t\t\tcurl = true\n \t\t}\n \t\tif curl {\n \t\t\tstart := -1\n@@ -190,3 +196,81 @@\n \tb.WriteString(command[end:])\n \treturn b.String(), true\n }\n+\n+func initCredentialCurlWord(command string, words []credentialSpan, i int) int {\n+\tword := func(i int) string {\n+\t\treturn strings.Trim(command[words[i].start:words[i].end], \"\\\"'\")\n+\t}\n+\tfor i < len(words) && initAssignmentRE.MatchString(word(i)) {\n+\t\ti++\n+\t}\n+\tfor i < len(words) {\n+\t\tname := word(i)\n+\t\tname = name[strings.LastIndexByte(name, '/')+1:]\n+\t\tswitch name {\n+\t\tcase \"curl\":\n+\t\t\treturn i\n+\t\tcase \"env\", \"command\", \"sudo\":\n+\t\t\ti++\n+\t\tdefault:\n+\t\t\treturn -1\n+\t\t}\n+\t\tflags, takesArgument := \"p\", \"\"\n+\t\tvar longFlags, longOperands string\n+\t\tswitch name {\n+\t\tcase \"env\":\n+\t\t\tflags, takesArgument = \"iv\", \"uCaf\"\n+\t\t\tlongFlags = \" --ignore-environment --debug --ignore-signal --default-signal --block-signal --list-signal-handling \"\n+\t\t\tlongOperands = \" --unset --chdir --argv0 --file \"\n+\t\tcase \"sudo\":\n+\t\t\tflags, takesArgument = \"ABbEHiknPSs\", \"ugDChprTtR\"\n+\t\t\tlongFlags = \" --non-interactive --preserve-env --set-home --login --shell --stdin --askpass --background --reset-timestamp --bell \"\n+\t\t\tlongOperands = \" --user --group --chdir --host --close-from --prompt --role --type --command-timeout --chroot \"\n+\t\t}\n+\t\tfor i < len(words) {\n+\t\t\targ := word(i)\n+\t\t\tif arg == \"--\" {\n+\t\t\t\ti++\n+\t\t\t\tbreak\n+\t\t\t}\n+\t\t\tif arg == \"-\" && name == \"env\" {\n+\t\t\t\ti++\n+\t\t\t\tcontinue\n+\t\t\t}\n+\t\t\tif !strings.HasPrefix(arg, \"-\") || len(arg) < 2 {\n+\t\t\t\tbreak\n+\t\t\t}\n+\t\t\toperand := false\n+\t\t\tif strings.HasPrefix(arg, \"--\") {\n+\t\t\t\toption, _, attached := strings.Cut(arg, \"=\")\n+\t\t\t\tswitch {\n+\t\t\t\tcase strings.Contains(longOperands, \" \"+option+\" \"):\n+\t\t\t\t\toperand = !attached\n+\t\t\t\tcase strings.Contains(longFlags, \" \"+option+\" \"):\n+\t\t\t\tdefault:\n+\t\t\t\t\treturn -1\n+\t\t\t\t}\n+\t\t\t} else {\n+\t\t\t\tfor j := 1; j < len(arg); j++ {\n+\t\t\t\t\tif strings.IndexByte(takesArgument, arg[j]) >= 0 {\n+\t\t\t\t\t\toperand = j == len(arg)-1\n+\t\t\t\t\t\tbreak\n+\t\t\t\t\t}\n+\t\t\t\t\tif strings.IndexByte(flags, arg[j]) < 0 {\n+\t\t\t\t\t\treturn -1\n+\t\t\t\t\t}\n+\t\t\t\t}\n+\t\t\t}\n+\t\t\ti++\n+\t\t\tif operand {\n+\t\t\t\ti++\n+\t\t\t}\n+\t\t}\n+\t\tif name == \"env\" || name == \"sudo\" {\n+\t\t\tfor i < len(words) && initAssignmentRE.MatchString(word(i)) {\n+\t\t\t\ti++\n+\t\t\t}\n+\t\t}\n+\t}\n+\treturn -1\n+}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "ignore env wrapper",
+      "scenario": "Recognize the wrapped executable and mask only literal passwords",
+      "step": "Then setup-redact-wrapped-curl-credentials: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -210,7 +210,7 @@\n \t\tswitch name {\n \t\tcase \"curl\":\n \t\t\treturn i\n-\t\tcase \"env\", \"command\", \"sudo\":\n+\t\tcase \"command\", \"sudo\":\n \t\t\ti++\n \t\tdefault:\n \t\t\treturn -1\n"
+        }
+      }
+    },
+    {
+      "name": "ignore command wrapper",
+      "scenario": "Recognize the wrapped executable and mask only literal passwords",
+      "step": "Then setup-redact-wrapped-curl-credentials: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -210,7 +210,7 @@\n \t\tswitch name {\n \t\tcase \"curl\":\n \t\t\treturn i\n-\t\tcase \"env\", \"command\", \"sudo\":\n+\t\tcase \"env\", \"sudo\":\n \t\t\ti++\n \t\tdefault:\n \t\t\treturn -1\n"
+        }
+      }
+    },
+    {
+      "name": "ignore sudo wrapper",
+      "scenario": "Recognize the wrapped executable and mask only literal passwords",
+      "step": "Then setup-redact-wrapped-curl-credentials: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -210,7 +210,7 @@\n \t\tswitch name {\n \t\tcase \"curl\":\n \t\t\treturn i\n-\t\tcase \"env\", \"command\", \"sudo\":\n+\t\tcase \"env\", \"command\":\n \t\t\ti++\n \t\tdefault:\n \t\t\treturn -1\n"
+        }
+      }
+    },
+    {
+      "name": "consume wrapper flags without their operands",
+      "scenario": "Recognize the wrapped executable and mask only literal passwords",
+      "step": "Then setup-redact-wrapped-curl-credentials: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -262,7 +262,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t\ti++\n-\t\t\tif operand {\n+\t\t\tif operand && name == \"command\" {\n \t\t\t\ti++\n \t\t\t}\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "miss attached passwords on wrapped curl",
+      "scenario": "Recognize the wrapped executable and mask only literal passwords",
+      "step": "Then setup-redact-wrapped-curl-credentials: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -98,7 +98,7 @@\n \t\t\t} else if strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\") {\n \t\t\t\tstart = w.start + strings.Index(text, trimmed) + 2\n \t\t\t}\n-\t\t\tif start >= 0 {\n+\t\t\tif start >= 0 && (curlWord == 0 || i == userValue) {\n \t\t\t\tif colon := strings.IndexByte(command[start:w.end], ':'); colon >= 0 {\n \t\t\t\t\tadd(start+colon+1, w.end)\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "redact environment references on wrapped curl",
+      "scenario": "Recognize the wrapped executable and mask only literal passwords",
+      "step": "Then setup-redact-wrapped-curl-credentials: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -100,7 +100,11 @@\n \t\t\t}\n \t\t\tif start >= 0 {\n \t\t\t\tif colon := strings.IndexByte(command[start:w.end], ':'); colon >= 0 {\n-\t\t\t\t\tadd(start+colon+1, w.end)\n+\t\t\t\t\tif curlWord > 0 && environmentValue.MatchString(command[start+colon+1:w.end]) {\n+\t\t\t\t\t\tspans = append(spans, credentialSpan{start + colon + 1, w.end})\n+\t\t\t\t\t} else {\n+\t\t\t\t\t\tadd(start+colon+1, w.end)\n+\t\t\t\t\t}\n \t\t\t\t}\n \t\t\t}\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "scan wrapper arguments for curl even after another executable",
+      "scenario": "Recognize the wrapped executable and mask only literal passwords",
+      "step": "Then setup-redact-wrapped-curl-credentials: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -213,6 +213,10 @@\n \t\tcase \"env\", \"command\", \"sudo\":\n \t\t\ti++\n \t\tdefault:\n+\t\t\tif i > 0 && word(i-1) == \"command\" {\n+\t\t\t\ti++\n+\t\t\t\tcontinue\n+\t\t\t}\n \t\t\treturn -1\n \t\t}\n \t\tflags, takesArgument := \"p\", \"\"\n"
+        }
+      }
+    }
+  ]
+}

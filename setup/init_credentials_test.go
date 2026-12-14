@@ -123,3 +123,49 @@ func TestInitCredentialLiteralParens(t *testing.T) {
 		})
 	}
 }
+
+func TestInitCredentialLiteralWrappedCurl(t *testing.T) {
+	cases := []struct {
+		name, command, output string
+		found                 bool
+	}{
+		{"env", "env curl -u alice:secret123 https://example.com", "env curl -u alice:*** https://example.com", true},
+		{"env assignment", "env FOO=bar /usr/bin/curl --user alice:secret123", "env FOO=bar /usr/bin/curl --user alice:***", true},
+		{"command", "command curl -U proxy:proxypass", "command curl -U proxy:***", true},
+		{"sudo", "sudo curl --proxy-user proxy:proxypass", "sudo curl --proxy-user proxy:***", true},
+		{"env flags", "/usr/bin/env -i -u FOO -- FOO=bar /usr/bin/curl -ualice:secret123", "/usr/bin/env -i -u FOO -- FOO=bar /usr/bin/curl -ualice:***", true},
+		{"command flags", "command -p -- /usr/bin/curl -Uproxy:proxypass", "command -p -- /usr/bin/curl -Uproxy:***", true},
+		{"sudo flags", `/usr/bin/sudo -n -u alice -- curl --user="alice:secret123"`, `/usr/bin/sudo -n -u alice -- curl --user="alice:***"`, true},
+		{"sudo equals", "sudo --user=alice /usr/bin/curl --proxy-user=proxy:proxypass", "sudo --user=alice /usr/bin/curl --proxy-user=proxy:***", true},
+		{"env variable", "env curl -u alice:$PASS", "env curl -u alice:$PASS", false},
+		{"env braced", `env FOO=bar /usr/bin/curl --user "alice:${PASS}"`, `env FOO=bar /usr/bin/curl --user "alice:${PASS}"`, false},
+		{"command variable", "command -p curl -Uproxy:$PASS", "command -p curl -Uproxy:$PASS", false},
+		{"sudo variable", "sudo -n curl --proxy-user=proxy:${PASS}", "sudo -n curl --proxy-user=proxy:${PASS}", false},
+		{"curl boundary", "env curl -- -ualice:secret123", "env curl -- -ualice:secret123", false},
+		{"env operand", "env -u curl tool -U proxy:proxypass", "env -u curl tool -U proxy:proxypass", false},
+		{"non curl", "command echo curl -u alice:secret123", "command echo curl -u alice:secret123", false},
+		{"sudo operand", "sudo -u curl tool -u alice:secret123", "sudo -u curl tool -u alice:secret123", false},
+		{"lookup", "command -v curl -u alice:secret123", "command -v curl -u alice:secret123", false},
+		{"sudo host operand", "sudo -h curl tool -u alice:secret", "sudo -h curl tool -u alice:secret", false},
+		{"combined operand", "sudo -nu curl tool -u alice:secret", "sudo -nu curl tool -u alice:secret", false},
+		{"combined invoking", "sudo -nu alice curl -u bob:secret", "sudo -nu alice curl -u bob:***", true},
+		{"env argv operand", "env -a curl tool -u alice:secret", "env -a curl tool -u alice:secret", false},
+		{"env file operand", "env --file curl tool -u alice:secret", "env --file curl tool -u alice:secret", false},
+		{"env dash", "env - curl -u alice:secret", "env - curl -u alice:***", true},
+		{"sudo reset timestamp", "sudo -k curl -u alice:secret", "sudo -k curl -u alice:***", true},
+		{"sudo combined lookup", "sudo -nl curl -u alice:secret", "sudo -nl curl -u alice:secret", false},
+		{"command assignment argument", "command FOO=bar curl -u alice:secret", "command FOO=bar curl -u alice:secret", false},
+		{"case wrapper", "Env curl -u alice:secret", "Env curl -u alice:secret", false},
+		{"wrapped empty password", "env curl -u alice:", "env curl -u alice:", false},
+		{"wrapped multiple colons", "env curl -u alice:one:two", "env curl -u alice:***", true},
+		{"boundary", "env curl -u alice:secret123; tool -u alice:secret123", "env curl -u alice:***; tool -u alice:secret123", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			output, found := initCredentialLiteral(tc.command)
+			if output != tc.output || found != tc.found {
+				t.Errorf("got (%q, %t), want (%q, %t)", output, found, tc.output, tc.found)
+			}
+		})
+	}
+}

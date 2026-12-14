@@ -66,15 +66,63 @@ func initCredentialLiteral(command string) (string, bool) {
 	}
 	isName := func(s string) bool { return credentialName.MatchString(s) || authTokenName.MatchString(s) }
 	curl, atStart := false, true
+	wrapper, operand := "", false
+	options := true
 	userValue := -1
 	for i, w := range words {
 		text := command[w.start:w.end]
 		trimmed := strings.Trim(text, "\"'")
 		if i > 0 && strings.ContainsAny(command[words[i-1].end:w.start], ";|&\n\r()") {
 			curl, atStart = false, true
+			wrapper, operand, options = "", false, true
 		}
-		if atStart && !initAssignmentRE.MatchString(trimmed) {
-			curl, atStart = trimmed[strings.LastIndexByte(trimmed, '/')+1:] == "curl", false
+		if atStart {
+			if operand {
+				operand = false
+			} else if wrapper != "" && options && trimmed == "--" {
+				options = false
+			} else if wrapper == "env" && options && trimmed == "-" {
+			} else if wrapper != "" && options && strings.HasPrefix(trimmed, "-") && trimmed != "-" {
+				if strings.HasPrefix(trimmed, "--") {
+					flag, _, attached := strings.Cut(trimmed, "=")
+					switch wrapper {
+					case "env":
+						if flag == "--help" || flag == "--version" {
+							atStart = false
+						}
+						operand = !attached && (flag == "--unset" || flag == "--chdir" || flag == "--split-string" || flag == "--argv0" || flag == "--file")
+					case "sudo":
+						if flag == "--validate" || flag == "--list" || flag == "--remove-timestamp" || flag == "--help" || flag == "--version" || flag == "--edit" {
+							atStart = false
+						}
+						switch flag {
+						case "--user", "--group", "--host", "--prompt", "--close-from", "--command-timeout", "--chroot", "--chdir", "--role", "--type", "--auth-type", "--other-user":
+							operand = !attached
+						}
+					case "command":
+						atStart = false
+					}
+				} else {
+					for j := 1; j < len(trimmed); j++ {
+						c := trimmed[j]
+						if (wrapper == "command" && (c == 'v' || c == 'V')) || (wrapper == "sudo" && strings.ContainsRune("vlKVe", rune(c))) || (wrapper == "env" && strings.ContainsRune("hV", rune(c))) {
+							atStart = false
+							break
+						}
+						if (wrapper == "env" && strings.ContainsRune("uCSaf", rune(c))) || (wrapper == "sudo" && strings.ContainsRune("ughpCTRDrtaU", rune(c))) {
+							operand = j == len(trimmed)-1
+							break
+						}
+					}
+				}
+			} else if (wrapper != "" && wrapper != "env" && wrapper != "sudo") || !initAssignmentRE.MatchString(trimmed) {
+				name := trimmed[strings.LastIndexByte(trimmed, '/')+1:]
+				if name == "env" || name == "command" || name == "sudo" {
+					wrapper, options = name, true
+				} else {
+					curl, atStart = name == "curl", false
+				}
+			}
 		}
 		if curl {
 			start := -1
