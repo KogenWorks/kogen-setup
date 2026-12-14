@@ -1,0 +1,5 @@
+package setup
+
+func ObserveQuotedUnsetVariables(command string) []string {
+	return initUnsetVariables(command, nil)
+}

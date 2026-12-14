@@ -76,7 +76,7 @@ func initUnsetVariables(command string, env []string) []string {
 			}
 			continue
 		}
-		if atBoundary {
+		if atBoundary && !double {
 			if n := name(i); n != "" && i+len(n) < len(command) && command[i+len(n)] == '=' {
 				pending = append(pending, assignment{n, depth, brace})
 			} else if n == "for" && i+3 < len(command) && isSpace(command[i+3]) {

@@ -1,0 +1,51 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_unset_variable.go": {
+        "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -76,7 +76,7 @@\n \t\t\t}\n \t\t\tcontinue\n \t\t}\n-\t\tif atBoundary {\n+\t\tif atBoundary && !double {\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n \t\t\t\tpending = append(pending, assignment{n, depth, brace})\n \t\t\t} else if n == \"for\" && i+3 < len(command) && isSpace(command[i+3]) {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "quoted for marks a variable set",
+      "scenario": "Double-quoted for text does not set a variable",
+      "step": "Then setup-unset-vars-quoted-for-assign: the result is exactly",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -76,8 +76,8 @@\n \t\t\t}\n \t\t\tcontinue\n \t\t}\n-\t\tif atBoundary && !double {\n-\t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n+\t\tif atBoundary {\n+\t\t\tif n := name(i); !double && n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n \t\t\t\tpending = append(pending, assignment{n, depth, brace})\n \t\t\t} else if n == \"for\" && i+3 < len(command) && isSpace(command[i+3]) {\n \t\t\t\tj := i + 3\n"
+        }
+      }
+    },
+    {
+      "name": "quoted assignment marks a variable set",
+      "scenario": "Double-quoted assignment text does not set a variable",
+      "step": "Then setup-unset-vars-quoted-for-assign: the result is exactly",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -76,10 +76,10 @@\n \t\t\t}\n \t\t\tcontinue\n \t\t}\n-\t\tif atBoundary && !double {\n+\t\tif atBoundary {\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n \t\t\t\tpending = append(pending, assignment{n, depth, brace})\n-\t\t\t} else if n == \"for\" && i+3 < len(command) && isSpace(command[i+3]) {\n+\t\t\t} else if !double && n == \"for\" && i+3 < len(command) && isSpace(command[i+3]) {\n \t\t\t\tj := i + 3\n \t\t\t\tfor j < len(command) && isSpace(command[j]) {\n \t\t\t\t\tj++\n"
+        }
+      }
+    },
+    {
+      "name": "unquoted assignment does not set a variable",
+      "scenario": "An unquoted assignment sets its variable",
+      "step": "Then setup-unset-vars-quoted-for-assign: the result is exactly",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -78,7 +78,6 @@\n \t\t}\n \t\tif atBoundary && !double {\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n-\t\t\t\tpending = append(pending, assignment{n, depth, brace})\n \t\t\t} else if n == \"for\" && i+3 < len(command) && isSpace(command[i+3]) {\n \t\t\t\tj := i + 3\n \t\t\t\tfor j < len(command) && isSpace(command[j]) {\n"
+        }
+      }
+    },
+    {
+      "name": "unquoted loop does not set a variable",
+      "scenario": "An unquoted for loop sets its variable",
+      "step": "Then setup-unset-vars-quoted-for-assign: the result is exactly",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -85,7 +85,6 @@\n \t\t\t\t\tj++\n \t\t\t\t}\n \t\t\t\tif v := name(j); v != \"\" {\n-\t\t\t\t\tset[v] = true\n \t\t\t\t}\n \t\t\t}\n \t\t}\n"
+        }
+      }
+    }
+  ]
+}

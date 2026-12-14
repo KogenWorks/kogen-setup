@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "setup/quoted_unset_acceptance_export.go": "features/steps/setup-unset-vars-quoted-for-assign__driver/testdata/export.go.txt"
+  }
+}
