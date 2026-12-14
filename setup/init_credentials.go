@@ -65,9 +65,39 @@ func initCredentialLiteral(command string) (string, bool) {
 		words = append(words, credentialSpan{start, i})
 	}
 	isName := func(s string) bool { return credentialName.MatchString(s) || authTokenName.MatchString(s) }
+	curl, atStart := false, true
+	userValue := -1
 	for i, w := range words {
 		text := command[w.start:w.end]
 		trimmed := strings.Trim(text, "\"'")
+		if i > 0 && strings.ContainsAny(command[words[i-1].end:w.start], ";|&\n\r()") {
+			curl, atStart = false, true
+		}
+		if atStart && !initAssignmentRE.MatchString(trimmed) {
+			curl, atStart = trimmed == "curl", false
+		}
+		if curl {
+			start := -1
+			if i == userValue {
+				start = w.start
+			} else if trimmed == "--" {
+				curl = false
+			} else if trimmed == "-u" || trimmed == "-U" || trimmed == "--user" || trimmed == "--proxy-user" {
+				if i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], ";|&\n\r()") {
+					userValue = i + 1
+				}
+				continue
+			} else if strings.HasPrefix(trimmed, "--user=") || strings.HasPrefix(trimmed, "--proxy-user=") {
+				start = w.start + strings.IndexByte(text, '=') + 1
+			} else if strings.HasPrefix(trimmed, "-u") || strings.HasPrefix(trimmed, "-U") {
+				start = w.start + strings.Index(text, trimmed) + 2
+			}
+			if start >= 0 {
+				if colon := strings.IndexByte(command[start:w.end], ':'); colon >= 0 {
+					add(start+colon+1, w.end)
+				}
+			}
+		}
 		if environmentValue.MatchString(trimmed) {
 			continue
 		}

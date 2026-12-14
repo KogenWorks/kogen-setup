@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -65,9 +65,38 @@\n \t\twords = append(words, credentialSpan{start, i})\n \t}\n \tisName := func(s string) bool { return credentialName.MatchString(s) || authTokenName.MatchString(s) }\n-\tfor i, w := range words {\n+\tconst separators = \";|&\\n\\r()\"\n+\tcurl, atStart := false, true\n+\tfor i := 0; i < len(words); i++ {\n+\t\tw := words[i]\n \t\ttext := command[w.start:w.end]\n \t\ttrimmed := strings.Trim(text, \"\\\"'\")\n+\t\tif i > 0 && strings.ContainsAny(command[words[i-1].end:w.start], separators) {\n+\t\t\tcurl, atStart = false, true\n+\t\t}\n+\t\tif atStart && !initAssignmentRE.MatchString(trimmed) {\n+\t\t\tcurl, atStart = trimmed == \"curl\", false\n+\t\t}\n+\t\tif curl {\n+\t\t\tswitch {\n+\t\t\tcase trimmed == \"--\":\n+\t\t\t\tcurl = false\n+\t\t\tcase trimmed == \"-u\" || trimmed == \"-U\" || trimmed == \"--user\" || trimmed == \"--proxy-user\":\n+\t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], separators) {\n+\t\t\t\t\ti++\n+\t\t\t\t\targ := words[i]\n+\t\t\t\t\tif colon := strings.IndexByte(command[arg.start:arg.end], ':'); colon >= 0 {\n+\t\t\t\t\t\tadd(arg.start+colon+1, arg.end)\n+\t\t\t\t\t}\n+\t\t\t\t}\n+\t\t\t\tcontinue\n+\t\t\tcase strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\") || strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\"):\n+\t\t\t\tif colon := strings.IndexByte(text, ':'); colon >= 0 {\n+\t\t\t\t\tadd(w.start+colon+1, w.end)\n+\t\t\t\t}\n+\t\t\t\tcontinue\n+\t\t\t}\n+\t\t}\n \t\tif environmentValue.MatchString(trimmed) {\n \t\t\tcontinue\n \t\t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Attached short forms are missed",
+      "scenario": "Mask only literal curl passwords",
+      "step": "Then setup-redact-curl-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -90,7 +90,7 @@\n \t\t\t\t\t}\n \t\t\t\t}\n \t\t\t\tcontinue\n-\t\t\tcase strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\") || strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\"):\n+\t\t\tcase strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\"):\n \t\t\t\tif colon := strings.IndexByte(text, ':'); colon >= 0 {\n \t\t\t\t\tadd(w.start+colon+1, w.end)\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Long equals forms are missed",
+      "scenario": "Mask only literal curl passwords",
+      "step": "Then setup-redact-curl-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -90,7 +90,7 @@\n \t\t\t\t\t}\n \t\t\t\t}\n \t\t\t\tcontinue\n-\t\t\tcase strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\") || strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\"):\n+\t\t\tcase strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\"):\n \t\t\t\tif colon := strings.IndexByte(text, ':'); colon >= 0 {\n \t\t\t\t\tadd(w.start+colon+1, w.end)\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy user options are missed",
+      "scenario": "Mask only literal curl passwords",
+      "step": "Then setup-redact-curl-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -77,7 +77,7 @@\n \t\tif atStart && !initAssignmentRE.MatchString(trimmed) {\n \t\t\tcurl, atStart = trimmed == \"curl\", false\n \t\t}\n-\t\tif curl {\n+\t\tif curl && !strings.HasPrefix(trimmed, \"-U\") && !strings.HasPrefix(trimmed, \"--proxy-user\") {\n \t\t\tswitch {\n \t\t\tcase trimmed == \"--\":\n \t\t\t\tcurl = false\n"
+        }
+      }
+    },
+    {
+      "name": "Separate syntax loses the username",
+      "scenario": "Mask only literal curl passwords",
+      "step": "Then setup-redact-curl-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -86,7 +86,7 @@\n \t\t\t\t\ti++\n \t\t\t\t\targ := words[i]\n \t\t\t\t\tif colon := strings.IndexByte(command[arg.start:arg.end], ':'); colon >= 0 {\n-\t\t\t\t\t\tadd(arg.start+colon+1, arg.end)\n+\t\t\t\t\t\tadd(arg.start, arg.end)\n \t\t\t\t\t}\n \t\t\t\t}\n \t\t\t\tcontinue\n"
+        }
+      }
+    },
+    {
+      "name": "Whole environment references are redacted",
+      "scenario": "Mask only literal curl passwords",
+      "step": "Then setup-redact-curl-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -23,7 +23,7 @@\n \t\tfor end > start && (command[end-1] == '\\'' || command[end-1] == '\"') {\n \t\t\tend--\n \t\t}\n-\t\tif start < end && !environmentValue.MatchString(command[start:end]) {\n+\t\tif start < end {\n \t\t\tspans = append(spans, credentialSpan{start, end})\n \t\t}\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Username-only values are redacted",
+      "scenario": "Mask only literal curl passwords",
+      "step": "Then setup-redact-curl-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -87,6 +87,8 @@\n \t\t\t\t\targ := words[i]\n \t\t\t\t\tif colon := strings.IndexByte(command[arg.start:arg.end], ':'); colon >= 0 {\n \t\t\t\t\t\tadd(arg.start+colon+1, arg.end)\n+\t\t\t\t\t} else {\n+\t\t\t\t\t\tadd(arg.start, arg.end)\n \t\t\t\t\t}\n \t\t\t\t}\n \t\t\t\tcontinue\n"
+        }
+      }
+    },
+    {
+      "name": "Unrelated programs have their short options redacted",
+      "scenario": "Mask only literal curl passwords",
+      "step": "Then setup-redact-curl-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -75,7 +75,7 @@\n \t\t\tcurl, atStart = false, true\n \t\t}\n \t\tif atStart && !initAssignmentRE.MatchString(trimmed) {\n-\t\t\tcurl, atStart = trimmed == \"curl\", false\n+\t\t\tcurl, atStart = true, false\n \t\t}\n \t\tif curl {\n \t\t\tswitch {\n"
+        }
+      }
+    }
+  ]
+}
