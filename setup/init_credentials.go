@@ -71,14 +71,20 @@ func initCredentialLiteral(command string) (string, bool) {
 		if environmentValue.MatchString(trimmed) {
 			continue
 		}
+		header := trimmed
+		headerStart := strings.Index(text, trimmed)
+		if eq := strings.IndexByte(text, '='); eq >= 0 && strings.HasPrefix(text, "--") && eq+1 < len(text) && (text[eq+1] == '\'' || text[eq+1] == '"') {
+			headerStart = eq + 2
+			header = strings.TrimRight(text[headerStart:], "\"'")
+		}
 		// A quoted HTTP header is a single shell word. A name containing "=" is
 		// an assignment or flag whose whole value follows the "=".
-		if colon := strings.Index(trimmed, ":"); colon >= 0 && !strings.Contains(trimmed[:colon], "=") && isName(trimmed[:colon]) {
-			offset := strings.Index(text, trimmed) + colon + 1
+		if colon := strings.Index(header, ":"); colon >= 0 && !strings.Contains(header[:colon], "=") && isName(header[:colon]) {
+			offset := headerStart + colon + 1
 			for offset < len(text) && (text[offset] == ' ' || text[offset] == '\t') {
 				offset++
 			}
-			if strings.EqualFold(trimmed[:colon], "Authorization") || strings.EqualFold(trimmed[:colon], "Proxy-Authorization") {
+			if strings.EqualFold(header[:colon], "Authorization") || strings.EqualFold(header[:colon], "Proxy-Authorization") {
 				end := offset
 				for end < len(text) && text[end] != ' ' && text[end] != '\t' {
 					end++

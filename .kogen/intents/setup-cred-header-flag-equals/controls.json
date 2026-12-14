@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -71,14 +71,20 @@\n \t\tif environmentValue.MatchString(trimmed) {\n \t\t\tcontinue\n \t\t}\n-\t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n-\t\t// an assignment or flag whose whole value follows the \"=\".\n-\t\tif colon := strings.Index(trimmed, \":\"); colon >= 0 && !strings.Contains(trimmed[:colon], \"=\") && isName(trimmed[:colon]) {\n-\t\t\toffset := strings.Index(text, trimmed) + colon + 1\n+\t\theader := trimmed\n+\t\theaderStart := strings.Index(text, trimmed)\n+\t\tif eq := strings.IndexByte(text, '='); strings.HasPrefix(text, \"--\") && eq > 2 && eq+2 < len(text) {\n+\t\t\tif quote := text[eq+1]; (quote == '\"' || quote == '\\'') && text[len(text)-1] == quote {\n+\t\t\t\theaderStart = eq + 2\n+\t\t\t\theader = text[headerStart : len(text)-1]\n+\t\t\t}\n+\t\t}\n+\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n+\t\t\toffset := headerStart + colon + 1\n \t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\toffset++\n \t\t\t}\n-\t\t\tif strings.EqualFold(trimmed[:colon], \"Authorization\") || strings.EqualFold(trimmed[:colon], \"Proxy-Authorization\") {\n+\t\t\tif strings.EqualFold(header[:colon], \"Authorization\") || strings.EqualFold(header[:colon], \"Proxy-Authorization\") {\n \t\t\t\tend := offset\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Misses double-quoted header credentials",
+      "scenario": "Classify quoted header flag values without changing their syntax",
+      "step": "Then setup-cred-header-flag-equals: the credential scanner returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -74,7 +74,7 @@\n \t\theader := trimmed\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tif eq := strings.IndexByte(text, '='); strings.HasPrefix(text, \"--\") && eq > 2 && eq+2 < len(text) {\n-\t\t\tif quote := text[eq+1]; (quote == '\"' || quote == '\\'') && text[len(text)-1] == quote {\n+\t\t\tif quote := text[eq+1]; (false || quote == '\\'') && text[len(text)-1] == quote {\n \t\t\t\theaderStart = eq + 2\n \t\t\t\theader = text[headerStart : len(text)-1]\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Misses single-quoted header credentials",
+      "scenario": "Classify quoted header flag values without changing their syntax",
+      "step": "Then setup-cred-header-flag-equals: the credential scanner returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -74,7 +74,7 @@\n \t\theader := trimmed\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tif eq := strings.IndexByte(text, '='); strings.HasPrefix(text, \"--\") && eq > 2 && eq+2 < len(text) {\n-\t\t\tif quote := text[eq+1]; (quote == '\"' || quote == '\\'') && text[len(text)-1] == quote {\n+\t\t\tif quote := text[eq+1]; (quote == '\"' || false) && text[len(text)-1] == quote {\n \t\t\t\theaderStart = eq + 2\n \t\t\t\theader = text[headerStart : len(text)-1]\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Removes the Basic scheme with the secret",
+      "scenario": "Classify quoted header flag values without changing their syntax",
+      "step": "Then setup-cred-header-flag-equals: the credential scanner returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -89,7 +89,7 @@\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && ((!strings.HasPrefix(text, \"--\") && strings.EqualFold(text[offset:end], \"Basic\")) || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\toffset++\n"
+        }
+      }
+    },
+    {
+      "name": "Removes the Token scheme with the secret",
+      "scenario": "Classify quoted header flag values without changing their syntax",
+      "step": "Then setup-cred-header-flag-equals: the credential scanner returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -89,7 +89,7 @@\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || (!strings.HasPrefix(text, \"--\") && strings.EqualFold(text[offset:end], \"Token\")) || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\toffset++\n"
+        }
+      }
+    },
+    {
+      "name": "Removes the Bearer scheme with the secret",
+      "scenario": "Classify quoted header flag values without changing their syntax",
+      "step": "Then setup-cred-header-flag-equals: the credential scanner returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -89,7 +89,7 @@\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || (!strings.HasPrefix(text, \"--\") && strings.EqualFold(text[offset:end], \"Bearer\"))) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\toffset++\n"
+        }
+      }
+    },
+    {
+      "name": "Flags environment references as literal",
+      "scenario": "Classify quoted header flag values without changing their syntax",
+      "step": "Then setup-cred-header-flag-equals: the credential scanner returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -98,6 +98,10 @@\n \t\t\t} else if strings.HasPrefix(strings.ToLower(text[offset:]), \"bearer \") {\n \t\t\t\toffset += len(\"bearer \")\n \t\t\t}\n+\t\t\tif strings.HasPrefix(text, \"--\") && environmentValue.MatchString(text[offset:len(text)-1]) {\n+\t\t\t\tspans = append(spans, credentialSpan{w.start + offset, w.end - 1})\n+\t\t\t\tcontinue\n+\t\t\t}\n \t\t\tadd(w.start+offset, w.end)\n \t\t\tcontinue\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Flags ordinary headers as credential headers",
+      "scenario": "Classify quoted header flag values without changing their syntax",
+      "step": "Then setup-cred-header-flag-equals: the credential scanner returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -79,7 +79,7 @@\n \t\t\t\theader = text[headerStart : len(text)-1]\n \t\t\t}\n \t\t}\n-\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n+\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && (isName(header[:colon]) || strings.HasPrefix(text, \"--\")) {\n \t\t\toffset := headerStart + colon + 1\n \t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\toffset++\n"
+        }
+      }
+    }
+  ]
+}
