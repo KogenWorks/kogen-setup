@@ -48,13 +48,21 @@ func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool 
 				return true
 			}
 		case "git":
-			if len(words) > 1 {
-				action := words[1]
-				if action == "ls-remote" && initAnyRemoteGit(args[1:]) {
+			i := 1
+			for i < len(words) && strings.HasPrefix(words[i], "-") {
+				option := words[i]
+				i++
+				if (option == "-C" || option == "-c" || option == "--git-dir" || option == "--work-tree") && i < len(words) {
+					i++
+				}
+			}
+			if i < len(words) {
+				action := words[i]
+				if action == "ls-remote" && initAnyRemoteGit(args[i:]) {
 					return true
 				}
 				if action == "fetch" || action == "pull" || action == "clone" {
-					source := initGitRepository(action, args[1:])
+					source := initGitRepository(action, args[i:])
 					if initRemoteGitSource(source) || (action == "pull" && !strings.HasPrefix(source, "./") && !strings.HasPrefix(source, "../") && !strings.HasPrefix(source, "/") && !initDynamic(source) && remotes[source]) {
 						return true
 					}
