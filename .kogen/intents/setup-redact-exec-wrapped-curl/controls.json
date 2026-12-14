@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -82,6 +82,20 @@\n \t\t\t} else if wrapper != \"\" && options && trimmed == \"--\" {\n \t\t\t\toptions = false\n \t\t\t} else if wrapper == \"env\" && options && trimmed == \"-\" {\n+\t\t\t} else if wrapper == \"exec\" && options && strings.HasPrefix(trimmed, \"-\") && trimmed != \"-\" {\n+\t\t\t\tfor j := 1; j < len(trimmed); j++ {\n+\t\t\t\t\tswitch trimmed[j] {\n+\t\t\t\t\tcase 'c', 'l':\n+\t\t\t\t\tcase 'a':\n+\t\t\t\t\t\toperand = j == len(trimmed)-1\n+\t\t\t\t\t\tatStart = operand\n+\t\t\t\t\tdefault:\n+\t\t\t\t\t\tatStart = false\n+\t\t\t\t\t}\n+\t\t\t\t\tif operand || !atStart {\n+\t\t\t\t\t\tbreak\n+\t\t\t\t\t}\n+\t\t\t\t}\n \t\t\t} else if wrapper != \"\" && options && strings.HasPrefix(trimmed, \"-\") && trimmed != \"-\" {\n \t\t\t\tif strings.HasPrefix(trimmed, \"--\") {\n \t\t\t\t\tflag, _, attached := strings.Cut(trimmed, \"=\")\n@@ -117,7 +131,7 @@\n \t\t\t\t}\n \t\t\t} else if (wrapper != \"\" && wrapper != \"env\" && wrapper != \"sudo\") || !initAssignmentRE.MatchString(trimmed) {\n \t\t\t\tname := trimmed[strings.LastIndexByte(trimmed, '/')+1:]\n-\t\t\t\tif name == \"env\" || name == \"command\" || name == \"sudo\" {\n+\t\t\t\tif name == \"env\" || name == \"command\" || name == \"sudo\" || name == \"exec\" {\n \t\t\t\t\twrapper, options = name, true\n \t\t\t\t} else {\n \t\t\t\t\tcurl, atStart = name == \"curl\", false\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Do not recognize exec as a curl wrapper",
+      "scenario": "Mask curl passwords after exec options without changing other curl detection",
+      "step": "Then setup-redact-exec-wrapped-curl: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -131,7 +131,7 @@\n \t\t\t\t}\n \t\t\t} else if (wrapper != \"\" && wrapper != \"env\" && wrapper != \"sudo\") || !initAssignmentRE.MatchString(trimmed) {\n \t\t\t\tname := trimmed[strings.LastIndexByte(trimmed, '/')+1:]\n-\t\t\t\tif name == \"env\" || name == \"command\" || name == \"sudo\" || name == \"exec\" {\n+\t\t\t\tif name == \"env\" || name == \"command\" || name == \"sudo\" {\n \t\t\t\t\twrapper, options = name, true\n \t\t\t\t} else {\n \t\t\t\t\tcurl, atStart = name == \"curl\", false\n"
+        }
+      }
+    },
+    {
+      "name": "Do not recognize the exec end-of-options marker",
+      "scenario": "Mask curl passwords after exec options without changing other curl detection",
+      "step": "Then setup-redact-exec-wrapped-curl: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -79,7 +79,7 @@\n \t\tif atStart {\n \t\t\tif operand {\n \t\t\t\toperand = false\n-\t\t\t} else if wrapper != \"\" && options && trimmed == \"--\" {\n+\t\t\t} else if wrapper != \"\" && wrapper != \"exec\" && options && trimmed == \"--\" {\n \t\t\t\toptions = false\n \t\t\t} else if wrapper == \"env\" && options && trimmed == \"-\" {\n \t\t\t} else if wrapper == \"exec\" && options && strings.HasPrefix(trimmed, \"-\") && trimmed != \"-\" {\n"
+        }
+      }
+    },
+    {
+      "name": "Reject standalone exec c and l switches",
+      "scenario": "Mask curl passwords after exec options without changing other curl detection",
+      "step": "Then setup-redact-exec-wrapped-curl: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -86,6 +86,9 @@\n \t\t\t\tfor j := 1; j < len(trimmed); j++ {\n \t\t\t\t\tswitch trimmed[j] {\n \t\t\t\t\tcase 'c', 'l':\n+\t\t\t\t\t\tif len(trimmed) == 2 {\n+\t\t\t\t\t\t\tatStart = false\n+\t\t\t\t\t\t}\n \t\t\t\t\tcase 'a':\n \t\t\t\t\t\toperand = j == len(trimmed)-1\n \t\t\t\t\t\tatStart = operand\n"
+        }
+      }
+    },
+    {
+      "name": "Treat curl used as the alternate name as the executable",
+      "scenario": "Mask curl passwords after exec options without changing other curl detection",
+      "step": "Then setup-redact-exec-wrapped-curl: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -77,7 +77,7 @@\n \t\t\twrapper, operand, options = \"\", false, true\n \t\t}\n \t\tif atStart {\n-\t\t\tif operand {\n+\t\t\tif operand && !(wrapper == \"exec\" && trimmed == \"curl\") {\n \t\t\t\toperand = false\n \t\t\t} else if wrapper != \"\" && options && trimmed == \"--\" {\n \t\t\t\toptions = false\n"
+        }
+      }
+    },
+    {
+      "name": "Ignore the rest of an exec short-option bundle",
+      "scenario": "Mask curl passwords after exec options without changing other curl detection",
+      "step": "Then setup-redact-exec-wrapped-curl: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -92,7 +92,7 @@\n \t\t\t\t\tdefault:\n \t\t\t\t\t\tatStart = false\n \t\t\t\t\t}\n-\t\t\t\t\tif operand || !atStart {\n+\t\t\t\t\tif operand || !atStart || j == 1 {\n \t\t\t\t\t\tbreak\n \t\t\t\t\t}\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Stop recognizing sudo as a curl wrapper",
+      "scenario": "Mask curl passwords after exec options without changing other curl detection",
+      "step": "Then setup-redact-exec-wrapped-curl: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -131,7 +131,7 @@\n \t\t\t\t}\n \t\t\t} else if (wrapper != \"\" && wrapper != \"env\" && wrapper != \"sudo\") || !initAssignmentRE.MatchString(trimmed) {\n \t\t\t\tname := trimmed[strings.LastIndexByte(trimmed, '/')+1:]\n-\t\t\t\tif name == \"env\" || name == \"command\" || name == \"sudo\" || name == \"exec\" {\n+\t\t\t\tif name == \"env\" || name == \"command\" || name == \"exec\" {\n \t\t\t\t\twrapper, options = name, true\n \t\t\t\t} else {\n \t\t\t\t\tcurl, atStart = name == \"curl\", false\n"
+        }
+      }
+    },
+    {
+      "name": "Stop masking credentials for direct curl",
+      "scenario": "Mask curl passwords after exec options without changing other curl detection",
+      "step": "Then setup-redact-exec-wrapped-curl: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -134,7 +134,7 @@\n \t\t\t\tif name == \"env\" || name == \"command\" || name == \"sudo\" || name == \"exec\" {\n \t\t\t\t\twrapper, options = name, true\n \t\t\t\t} else {\n-\t\t\t\t\tcurl, atStart = name == \"curl\", false\n+\t\t\t\t\tcurl, atStart = name == \"curl\" && wrapper != \"\", false\n \t\t\t\t}\n \t\t\t}\n \t\t}\n"
+        }
+      }
+    }
+  ]
+}

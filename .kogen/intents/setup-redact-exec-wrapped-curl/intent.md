@@ -1,0 +1,37 @@
+# Redact exec-wrapped curl passwords
+
+Slug: setup-redact-exec-wrapped-curl
+Model: not applicable — redaction is a stateless string transformation.
+Acceptance:
+- .kogen/intents/setup-redact-exec-wrapped-curl/acceptance.feature
+- features/steps/setup-redact-exec-wrapped-curl__scan.js
+- features/steps/setup-redact-exec-wrapped-curl__driver/observe_test.go.txt
+
+Fix `initCredentialLiteral(command string) (string, bool)` in `setup/init_credentials.go`. The reported `TestReproExecCurlNotRedacted` run on `main` (`4065152a`) returned `false` for plain `exec`, `exec --`, and `exec -a <name>` before `curl`, leaving passwords visible.
+
+Recognize `exec` before `curl`, with no options or with `-c`, `-l`, `-a <name>`, `--`, and bundles such as `-cl` and `-ca <name>`. `--` ends exec options. `-a` consumes the following name, even if it is `curl`; that name is not the executable. Treat the actual wrapped `curl` like direct `curl` for `-u`, `-U`, `--user`, and `--proxy-user`, including their already-supported attached and equals forms. Replace only the literal password after the first colon with `***`, leave the rest of the command unchanged, and return `true` when any credential literal is found. Preserve curl's own `--` boundary and its treatment of whole environment references; when no credential literal is found return the input unchanged and `false`. Analyze text only, without executing the command or expanding variables. Preserve direct `curl`, the `env`, `command`, and `sudo` wrappers, and unrelated credential detection. No callers or configuration need to change.
+
+## Decisions
+- [all repositories] Reusable modules come before extracting a library: Reusable modules inside a codebase come before extracting a library. No extraction is needed. (source: request)
+- [all repositories] No AGENTS.md or GEMINI.md files. (source: request)
+- [all repositories] Commits carry his real identity and are signed by a plain git commit; no AI attribution. Every commit is authored as Almir Sarajcic (no diacritics), signed with his GitHub-enrolled GPG key, and shows Verified on GitHub. A plain git commit does the signing (commit.gpgsign set in every checkout on every host); no special flags, no amend, re-sign or rewrite workarounds. No AI or Claude attribution, ever. A commit that shows Unverified or a test identity is removed from main at once. Refines dec-never-disable-commit-signing-20261008. (source: request)
+- [kogen] No hard limits on time, size or tries: No hard limits on time, size or tries anywhere in Kogen; only soft targets. (source: request)
+- No comments, no fallbacks, no options, nothing beyond the outcomes above. The exec switches are existing input syntax, not product options. (source: request)
+- Keep the scanner's existing return format and curl password rules; add only recognition of exec-wrapped curl. (evidence: setup/init_credentials.go; setup/init_credentials_curl_test.go; setup/init_credentials_test.go) (source: request)
+
+## Source comparison
+- Addressed: the Request's Problem and Wanted 1 map to the exec wrapper and password rules above and the exec rows in `acceptance.feature`. The three reported reproductions and the requested bundled example are the first four rows, as supplied. Superseded: the scanner's failure to recognize curl behind these exec forms, not any supported direct or wrapped invocation.
+- Addressed: Wanted 2 maps to the preservation clauses, the direct, env, command and sudo rows, and retained unit tests. Wanted 3 maps to the regression test in `setup/`, independently of the acceptance step that exercises the same scanner. No supplied example is omitted or conflicts with the contract.
+- Addressed: the Request's four Decisions and Not wanted constraints are retained above. The work needs only the scanner and its unit coverage; approved Intent artifacts and project settings require no Build edits.
+
+## Tests
+- Mask literal curl passwords after the requested exec forms, including all four supplied commands and all four credential flags: add focused unit coverage in `setup/` asserting the exact text and boolean (regression)
+- Distinguish the alternate name from the command and retain curl's option boundary and environment-reference behavior behind exec: test that these inputs are returned unchanged with `false` (unit)
+- Preserve direct curl, existing wrappers and other credential rules: retain `TestInitCredentialLiteralCurlUser`, the existing `TestInitCredentialLiteralWrappedCurl` cases, and `TestValidateCredentials` (existing)
+- Observe exact scanner results on new and kept forms: run the Cucumber table against the real `setup.initCredentialLiteral` using the overlay observer (scenario)
+
+## Feasibility
+- Go 1.27.2 and the configured Node/Cucumber paths were available; the existing wrapped and direct curl unit tests passed (probe 1: exit 0, 101.2 s, including dependency downloads).
+- The initial observer accepted the known-good direct curl and command lookup rows (probe 2: exit 0, 33.5 s) and rejected the same rows with a wrong password result and wrong detection flag, reporting both mismatches (probe 3: exit 1, 37.6 s).
+- The formatted correct control patch applied cleanly to the baseline and the seven formatted wrong patches applied cleanly against the correct tree in scratch (probe 4: exit 0, 0.3 s).
+- evidence: {"id":"exec-curl-observer","kind":"observer","inputs":[".kogen/intents/setup-redact-exec-wrapped-curl/acceptance.feature","setup/init_credentials.go"],"observers":["features/steps/setup-redact-exec-wrapped-curl__scan.js","features/steps/setup-redact-exec-wrapped-curl__driver/observe_test.go.txt"],"checks":[{"name":"good","command":"set -eu; feature=.kogen/intents/setup-redact-exec-wrapped-curl/acceptance.feature; step=features/steps/setup-redact-exec-wrapped-curl__scan.js; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; awk 'NR <= 5 || /^ *\\| (curl -u alice:s3cr3t|command -v curl)/' \"$feature\" > \"$tmp/good.feature\"; status=0; out=$(NODE_PATH=\"$KOGEN_CUCUMBER\" \"$KOGEN_NODE\" \"$KOGEN_CUCUMBER/@cucumber/cucumber/bin/cucumber.js\" --strict --require \"$step\" --format summary \"$tmp/good.feature\" 2>&1) || status=$?; if [ \"$status\" -ne 0 ]; then printf '%s\\n' \"$out\"; exit \"$status\"; fi; printf '%s\\n' \"$out\" | grep -E '^[0-9]+ (scenarios?|steps?) '","exit":0,"output":"1 scenario (1 passed)\n1 step (1 passed)\n"},{"name":"bad","command":"set -eu; feature=.kogen/intents/setup-redact-exec-wrapped-curl/acceptance.feature; step=features/steps/setup-redact-exec-wrapped-curl__scan.js; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; awk 'NR <= 5 || /^ *\\| (curl -u alice:s3cr3t|command -v curl)/' \"$feature\" | sed '/| curl -u alice:s3cr3t/s/alice:\\*\\*\\*/alice:s3cr3t/; /| command -v curl/s/| false |/| true |/' > \"$tmp/bad.feature\"; status=0; out=$(NODE_PATH=\"$KOGEN_CUCUMBER\" \"$KOGEN_NODE\" \"$KOGEN_CUCUMBER/@cucumber/cucumber/bin/cucumber.js\" --strict --require \"$step\" --format summary \"$tmp/bad.feature\" 2>&1) || status=$?; if [ \"$status\" -ne 1 ] || ! printf '%s\\n' \"$out\" | grep -Fq 'curl -u alice:s3cr3t: got [\"curl -u alice:***\",true], want [\"curl -u alice:s3cr3t\",true]' || ! printf '%s\\n' \"$out\" | grep -Fq 'command -v curl -u alice:secret123: got [\"command -v curl -u alice:secret123\",false], want [\"command -v curl -u alice:secret123\",true]'; then printf '%s\\n' \"$out\"; exit 2; fi; printf '%s\\n' \"$out\" | grep -E '^[0-9]+ (scenarios?|steps?) '; exit \"$status\"","exit":1,"output":"1 scenario (1 failed)\n1 step (1 failed)\n"}]}

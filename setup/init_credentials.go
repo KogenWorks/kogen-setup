@@ -109,7 +109,7 @@ func initCredentialLiteral(command string) (string, bool) {
 							atStart = false
 							break
 						}
-						if (wrapper == "env" && strings.ContainsRune("uCSaf", rune(c))) || (wrapper == "sudo" && strings.ContainsRune("ughpCTRDrtaU", rune(c))) {
+						if (wrapper == "env" && strings.ContainsRune("uCSaf", rune(c))) || (wrapper == "sudo" && strings.ContainsRune("ughpCTRDrtaU", rune(c))) || (wrapper == "exec" && c == 'a') {
 							operand = j == len(trimmed)-1
 							break
 						}
@@ -117,7 +117,7 @@ func initCredentialLiteral(command string) (string, bool) {
 				}
 			} else if (wrapper != "" && wrapper != "env" && wrapper != "sudo") || !initAssignmentRE.MatchString(trimmed) {
 				name := trimmed[strings.LastIndexByte(trimmed, '/')+1:]
-				if name == "env" || name == "command" || name == "sudo" {
+				if name == "env" || name == "command" || name == "sudo" || name == "exec" {
 					wrapper, options = name, true
 				} else {
 					curl, atStart = name == "curl", false
