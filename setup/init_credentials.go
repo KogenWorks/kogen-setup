@@ -33,7 +33,7 @@ func initCredentialLiteral(command string) (string, bool) {
 	// Shell words retain their offsets; quotes group spaces but remain in the word.
 	var words []credentialSpan
 	for i := 0; i < len(command); {
-		if strings.ContainsRune(" \t\r\n;|&", rune(command[i])) {
+		if strings.ContainsRune(" \t\r\n;|&()", rune(command[i])) {
 			i++
 			continue
 		}
@@ -57,7 +57,7 @@ func initCredentialLiteral(command string) (string, bool) {
 				i++
 				continue
 			}
-			if strings.ContainsRune(" \t\r\n;|&", rune(c)) {
+			if strings.ContainsRune(" \t\r\n;|&()", rune(c)) {
 				break
 			}
 			i++
@@ -102,7 +102,7 @@ func initCredentialLiteral(command string) (string, bool) {
 		} else if isName(trimmed) && i+1 < len(words) {
 			next := words[i+1]
 			// A separator ends a command, not a name/value pair.
-			if !strings.ContainsAny(command[w.end:next.start], ";|&\n\r") {
+			if !strings.ContainsAny(command[w.end:next.start], ";|&\n\r()") {
 				add(next.start, next.end)
 			}
 		}

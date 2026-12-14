@@ -1,0 +1,35 @@
+package setup
+
+import (
+	"encoding/json"
+	"flag"
+	"os"
+	"testing"
+)
+
+func TestSetupCredentialParensAcceptance(t *testing.T) {
+	input, err := os.ReadFile(flag.Arg(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commands []string
+	if err := json.Unmarshal(input, &commands); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		Output  string `json:"output"`
+		Matched bool   `json:"matched"`
+	}
+	results := make([]result, 0, len(commands))
+	for _, command := range commands {
+		output, matched := initCredentialLiteral(command)
+		results = append(results, result{Output: output, Matched: matched})
+	}
+	data, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(flag.Arg(1), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}

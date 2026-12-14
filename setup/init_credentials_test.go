@@ -69,3 +69,31 @@ func TestInitCredentialLiteralAuthorization(t *testing.T) {
 		})
 	}
 }
+
+func TestInitCredentialLiteralParens(t *testing.T) {
+	cases := []struct {
+		name, command, output string
+		found                 bool
+	}{
+		{"empty", "", "", false},
+		{"parentheses separate name and following word", "echo $(echo token) harmless", "echo $(echo token) harmless", false},
+		{"opening parenthesis separates name and word", "echo token(foo)", "echo token(foo)", false},
+		{"escaped parentheses stay in value", `TOKEN=sec\(ret\)`, `TOKEN=***`, true},
+		{"separate literal within subshell", "(tool --token secret)", "(tool --token ***)", true},
+		{"subshell environment", "(export TOKEN=$API_TOKEN)", "(export TOKEN=$API_TOKEN)", false},
+		{"substitution environment", "echo $(API_KEY=$MY_KEY)", "echo $(API_KEY=$MY_KEY)", false},
+		{"subshell literal", "(TOKEN=secret123)", "(TOKEN=***)", true},
+		{"substitution literal", "echo $(API_KEY=secret123)", "echo $(API_KEY=***)", true},
+		{"attached substitution literal", "result=$(API_KEY=secret123)", "result=$(API_KEY=***)", true},
+		{"double quoted literal", `TOKEN="sec(ret)"`, `TOKEN="***"`, true},
+		{"single quoted literal", `TOKEN='sec(ret)'`, `TOKEN='***'`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			output, found := initCredentialLiteral(tc.command)
+			if output != tc.output || found != tc.found {
+				t.Errorf("got (%q, %t), want (%q, %t)", output, found, tc.output, tc.found)
+			}
+		})
+	}
+}

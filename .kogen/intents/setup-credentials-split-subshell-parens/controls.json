@@ -1,0 +1,51 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -33,7 +33,7 @@\n \t// Shell words retain their offsets; quotes group spaces but remain in the word.\n \tvar words []credentialSpan\n \tfor i := 0; i < len(command); {\n-\t\tif strings.ContainsRune(\" \\t\\r\\n;|&\", rune(command[i])) {\n+\t\tif strings.ContainsRune(\" \\t\\r\\n;|&()\", rune(command[i])) {\n \t\t\ti++\n \t\t\tcontinue\n \t\t}\n@@ -57,7 +57,7 @@\n \t\t\t\ti++\n \t\t\t\tcontinue\n \t\t\t}\n-\t\t\tif strings.ContainsRune(\" \\t\\r\\n;|&\", rune(c)) {\n+\t\t\tif strings.ContainsRune(\" \\t\\r\\n;|&()\", rune(c)) {\n \t\t\t\tbreak\n \t\t\t}\n \t\t\ti++\n@@ -102,7 +102,7 @@\n \t\t} else if isName(trimmed) && i+1 < len(words) {\n \t\t\tnext := words[i+1]\n \t\t\t// A separator ends a command, not a name/value pair.\n-\t\t\tif !strings.ContainsAny(command[w.end:next.start], \";|&\\n\\r\") {\n+\t\t\tif !strings.ContainsAny(command[w.end:next.start], \";|&\\n\\r()\") {\n \t\t\t\tadd(next.start, next.end)\n \t\t\t}\n \t\t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Reject environment references followed by a closing parenthesis",
+      "scenario": "Environment references inside parentheses stay unchanged",
+      "step": "Then setup-credentials-split-subshell-parens: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -23,7 +23,11 @@\n \t\tfor end > start && (command[end-1] == '\\'' || command[end-1] == '\"') {\n \t\t\tend--\n \t\t}\n-\t\tif start < end && !environmentValue.MatchString(command[start:end]) {\n+\t\tmatchEnd := end\n+\t\tif end < len(command) && command[end] == ')' {\n+\t\t\tmatchEnd++\n+\t\t}\n+\t\tif start < end && !environmentValue.MatchString(command[start:matchEnd]) {\n \t\t\tspans = append(spans, credentialSpan{start, end})\n \t\t}\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Consume the closing parenthesis during literal redaction",
+      "scenario": "Redaction keeps the surrounding shell parentheses",
+      "step": "Then setup-credentials-split-subshell-parens: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -24,6 +24,9 @@\n \t\t\tend--\n \t\t}\n \t\tif start < end && !environmentValue.MatchString(command[start:end]) {\n+\t\t\tif end < len(command) && command[end] == ')' {\n+\t\t\t\tend++\n+\t\t\t}\n \t\t\tspans = append(spans, credentialSpan{start, end})\n \t\t}\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Keep the opening parenthesis inside unquoted words",
+      "scenario": "Redaction keeps the surrounding shell parentheses",
+      "step": "Then setup-credentials-split-subshell-parens: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -33,7 +33,7 @@\n \t// Shell words retain their offsets; quotes group spaces but remain in the word.\n \tvar words []credentialSpan\n \tfor i := 0; i < len(command); {\n-\t\tif strings.ContainsRune(\" \\t\\r\\n;|&()\", rune(command[i])) {\n+\t\tif strings.ContainsRune(\" \\t\\r\\n;|&)\", rune(command[i])) {\n \t\t\ti++\n \t\t\tcontinue\n \t\t}\n@@ -57,7 +57,7 @@\n \t\t\t\ti++\n \t\t\t\tcontinue\n \t\t\t}\n-\t\t\tif strings.ContainsRune(\" \\t\\r\\n;|&()\", rune(c)) {\n+\t\t\tif strings.ContainsRune(\" \\t\\r\\n;|&)\", rune(c)) {\n \t\t\t\tbreak\n \t\t\t}\n \t\t\ti++\n"
+        }
+      }
+    },
+    {
+      "name": "Split a quoted value on its parentheses",
+      "scenario": "Quoted parentheses stay inside the redacted value",
+      "step": "Then setup-credentials-split-subshell-parens: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -46,6 +46,9 @@\n \t\t\t\tcontinue\n \t\t\t}\n \t\t\tif quote != 0 {\n+\t\t\t\tif c == '(' || c == ')' {\n+\t\t\t\t\tbreak\n+\t\t\t\t}\n \t\t\t\tif c == quote {\n \t\t\t\t\tquote = 0\n \t\t\t\t}\n"
+        }
+      }
+    }
+  ]
+}
