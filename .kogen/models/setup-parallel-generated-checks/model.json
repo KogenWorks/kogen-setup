@@ -1,0 +1,12 @@
+{
+  "None": false,
+  "Path": ".kogen/models/setup-parallel-generated-checks/model.qnt",
+  "Invariants": [
+    "devExclusive",
+    "testReadiness",
+    "interruptedClean"
+  ],
+  "Seed": "1",
+  "Samples": "100",
+  "Steps": "12"
+}

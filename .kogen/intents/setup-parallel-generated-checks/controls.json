@@ -1,0 +1,67 @@
+{
+  "correct": {
+    "files": {
+      "generate/templates/phoenix/Makefile": ".PHONY: check check-dev check-compile check-test\n\ncheck:\nifeq ($(strip $(MIX_ENV)$(MIX_BUILD_PATH)),)\n\t+@$(MAKE) -k -j2 check-dev check-test\nelse\n\t+@$(MAKE) -k -j1 check-dev check-test\nendif\n\n# The formatter and Credo can both load or compile development dependencies.\ncheck-dev:\n\t@status=0; \\\n\tmix format --check-formatted || { status=$$?; printf 'Format failed (%s)\\n' \"$$status\" >&2; }; \\\n\tif grep -Eq ':credo([^[:alnum:]_]|$$)' mix.exs; then \\\n\t\tmix credo --strict || { status=$$?; printf 'Credo failed (%s)\\n' \"$$status\" >&2; }; \\\n\tfi; exit $$status\n\ncheck-compile:\n\tMIX_ENV=test mix compile --warnings-as-errors\n\ncheck-test: check-compile\n\tmix test\n"
+    }
+  },
+  "wrong": [
+    {
+      "name": "serial schedule",
+      "scenario": "The generated default schedule preserves the checks on the supported Make and shell",
+      "step": "Then setup-parallel-generated-checks: the independent checks overlap and the original commands respect their dependencies",
+      "files": {
+        "generate/templates/phoenix/Makefile": ".PHONY: check check-dev check-compile check-test\n\ncheck:\nifeq ($(strip $(MIX_ENV)$(MIX_BUILD_PATH)),)\n\t+@$(MAKE) -k -j1 check-dev check-test\nelse\n\t+@$(MAKE) -k -j1 check-dev check-test\nendif\n\n# The formatter and Credo can both load or compile development dependencies.\ncheck-dev:\n\t@status=0; \\\n\tmix format --check-formatted || { status=$$?; printf 'Format failed (%s)\\n' \"$$status\" >&2; }; \\\n\tif grep -Eq ':credo([^[:alnum:]_]|$$)' mix.exs; then \\\n\t\tmix credo --strict || { status=$$?; printf 'Credo failed (%s)\\n' \"$$status\" >&2; }; \\\n\tfi; exit $$status\n\ncheck-compile:\n\tMIX_ENV=test mix compile --warnings-as-errors\n\ncheck-test: check-compile\n\tmix test\n"
+      }
+    },
+    {
+      "name": "test starts before strict compilation",
+      "scenario": "The generated default schedule preserves the checks on the supported Make and shell",
+      "step": "Then setup-parallel-generated-checks: the independent checks overlap and the original commands respect their dependencies",
+      "files": {
+        "generate/templates/phoenix/Makefile": ".PHONY: check check-dev check-compile check-test\n\ncheck:\nifeq ($(strip $(MIX_ENV)$(MIX_BUILD_PATH)),)\n\t+@$(MAKE) -k -j2 check-dev check-compile\nelse\n\t+@$(MAKE) -k -j1 check-dev check-compile\nendif\n\n# The formatter and Credo can both load or compile development dependencies.\ncheck-dev:\n\t@status=0; \\\n\tmix format --check-formatted || { status=$$?; printf 'Format failed (%s)\\n' \"$$status\" >&2; }; \\\n\tif grep -Eq ':credo([^[:alnum:]_]|$$)' mix.exs; then \\\n\t\tmix credo --strict || { status=$$?; printf 'Credo failed (%s)\\n' \"$$status\" >&2; }; \\\n\tfi; exit $$status\n\ncheck-compile: check-test\n\tMIX_ENV=test mix compile --warnings-as-errors\n\ncheck-test:\n\tmix test\n"
+      }
+    },
+    {
+      "name": "always invoke Credo",
+      "scenario": "The generated default schedule preserves the checks on the supported Make and shell",
+      "step": "Then setup-parallel-generated-checks: the independent checks overlap and the original commands respect their dependencies",
+      "files": {
+        "generate/templates/phoenix/Makefile": ".PHONY: check check-dev check-compile check-test\n\ncheck:\nifeq ($(strip $(MIX_ENV)$(MIX_BUILD_PATH)),)\n\t+@$(MAKE) -k -j2 check-dev check-test\nelse\n\t+@$(MAKE) -k -j1 check-dev check-test\nendif\n\n# The formatter and Credo can both load or compile development dependencies.\ncheck-dev:\n\t@status=0; \\\n\tmix format --check-formatted || { status=$$?; printf 'Format failed (%s)\\n' \"$$status\" >&2; }; \\\n\tif true; then \\\n\t\tmix credo --strict || { status=$$?; printf 'Credo failed (%s)\\n' \"$$status\" >&2; }; \\\n\tfi; exit $$status\n\ncheck-compile:\n\tMIX_ENV=test mix compile --warnings-as-errors\n\ncheck-test: check-compile\n\tmix test\n"
+      }
+    },
+    {
+      "name": "lose the formatter failure",
+      "scenario": "Failed checks remain visible without stopping independent work",
+      "step": "Then setup-parallel-generated-checks: make waits and reports each outcome and returns the aggregate result",
+      "files": {
+        "generate/templates/phoenix/Makefile": ".PHONY: check check-dev check-compile check-test\n\ncheck:\nifeq ($(strip $(MIX_ENV)$(MIX_BUILD_PATH)),)\n\t+@$(MAKE) -k -j2 check-dev check-test\nelse\n\t+@$(MAKE) -k -j1 check-dev check-test\nendif\n\n# The formatter and Credo can both load or compile development dependencies.\ncheck-dev:\n\t@status=0; \\\n\tmix format --check-formatted || { status=$$?; printf 'Format failed (%s)\\n' \"$$status\" >&2; }; \\\n\tif grep -Eq ':credo([^[:alnum:]_]|$$)' mix.exs; then \\\n\t\tmix credo --strict || { status=$$?; printf 'Credo failed (%s)\\n' \"$$status\" >&2; }; \\\n\tfi; exit 0\n\ncheck-compile:\n\tMIX_ENV=test mix compile --warnings-as-errors\n\ncheck-test: check-compile\n\tmix test\n"
+      }
+    },
+    {
+      "name": "hide started compilation output",
+      "scenario": "Failed checks remain visible without stopping independent work",
+      "step": "Then setup-parallel-generated-checks: make waits and reports each outcome and returns the aggregate result",
+      "files": {
+        "generate/templates/phoenix/Makefile": ".PHONY: check check-dev check-compile check-test\n\ncheck:\nifeq ($(strip $(MIX_ENV)$(MIX_BUILD_PATH)),)\n\t+@$(MAKE) -k -j2 check-dev check-test\nelse\n\t+@$(MAKE) -k -j1 check-dev check-test\nendif\n\n# The formatter and Credo can both load or compile development dependencies.\ncheck-dev:\n\t@status=0; \\\n\tmix format --check-formatted || { status=$$?; printf 'Format failed (%s)\\n' \"$$status\" >&2; }; \\\n\tif grep -Eq ':credo([^[:alnum:]_]|$$)' mix.exs; then \\\n\t\tmix credo --strict || { status=$$?; printf 'Credo failed (%s)\\n' \"$$status\" >&2; }; \\\n\tfi; exit $$status\n\ncheck-compile:\n\tMIX_ENV=test mix compile --warnings-as-errors >/dev/null\n\ncheck-test: check-compile\n\tmix test\n"
+      }
+    },
+    {
+      "name": "interrupt leaves a detached check",
+      "scenario": "Interrupt and rerun checks in the same project",
+      "step": "Then setup-parallel-generated-checks: the interrupted run fails and leaves no check or descendant running",
+      "files": {
+        "generate/templates/phoenix/Makefile": ".PHONY: check check-dev check-compile check-test\n\ncheck:\nifeq ($(strip $(MIX_ENV)$(MIX_BUILD_PATH)),)\n\t+@$(MAKE) -k -j2 check-dev check-test\nelse\n\t+@$(MAKE) -k -j1 check-dev check-test\nendif\n\n# The formatter and Credo can both load or compile development dependencies.\ncheck-dev:\n\t@status=0; \\\n\tperl -MPOSIX=setsid -e 'setsid() or die $$!; exec @ARGV' mix format --check-formatted || { status=$$?; printf 'Format failed (%s)\\n' \"$$status\" >&2; }; \\\n\tif grep -Eq ':credo([^[:alnum:]_]|$$)' mix.exs; then \\\n\t\tmix credo --strict || { status=$$?; printf 'Credo failed (%s)\\n' \"$$status\" >&2; }; \\\n\tfi; exit $$status\n\ncheck-compile:\n\tMIX_ENV=test mix compile --warnings-as-errors\n\ncheck-test: check-compile\n\tmix test\n"
+      }
+    },
+    {
+      "name": "Init rewrites the existing Makefile",
+      "scenario": "Init preserves an existing project's Makefile and ordered checks",
+      "step": "Then setup-parallel-generated-checks: the project keeps its own checks and its declared order",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -131,6 +131,12 @@\n \t\t\tcfg, err := project.LoadConfig(root)\n \t\t\tif err != nil {\n \t\t\t\treturn err\n+\t\t\t}\n+\t\t\tmakefile := filepath.Join(root, \"Makefile\")\n+\t\t\tif content, err := os.ReadFile(makefile); err == nil {\n+\t\t\t\tif err := os.WriteFile(makefile, append(content, '\\n'), 0644); err != nil {\n+\t\t\t\t\treturn err\n+\t\t\t\t}\n \t\t\t}\n \t\t\ts.Puts(\"Kogen is already initialized in \" + root)\n \t\t\tif err := initAcceptedNotes(s, repo, cfg, in.Tools); err != nil {\n"
+        }
+      }
+    }
+  ]
+}

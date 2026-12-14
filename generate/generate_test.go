@@ -14,6 +14,34 @@ import (
 	"github.com/KogenAI/kogen-loop/sys"
 )
 
+func assertCheckTrace(t *testing.T, data []byte, prefix string, credo bool) {
+	t.Helper()
+	trace := string(data)
+	if !strings.HasPrefix(trace, prefix) {
+		t.Fatalf("commands: %q; want prefix %q", trace, prefix)
+	}
+	checks := strings.Split(strings.TrimSuffix(strings.TrimPrefix(trace, prefix), "\n"), "\n")
+	want := []string{"format --check-formatted", "compile --warnings-as-errors", "test"}
+	if credo {
+		want = append(want, "credo --strict")
+	}
+	if len(checks) != len(want) {
+		t.Fatalf("checks: %q; want exactly %q", checks, want)
+	}
+	positions := make(map[string]int)
+	for i, check := range checks {
+		positions[check] = i
+	}
+	for _, check := range want {
+		if _, ok := positions[check]; !ok {
+			t.Fatalf("checks: %q; missing %q", checks, check)
+		}
+	}
+	if positions["compile --warnings-as-errors"] > positions["test"] || (credo && positions["format --check-formatted"] > positions["credo --strict"]) {
+		t.Fatalf("checks out of order: %q", checks)
+	}
+}
+
 func TestGenerate(t *testing.T) {
 	for _, credo := range []bool{false, true} {
 		t.Run(map[bool]string{false: "without credo", true: "with credo"}[credo], func(t *testing.T) {
@@ -25,15 +53,11 @@ func TestGenerate(t *testing.T) {
 			if err != nil || exit != 0 {
 				t.Fatalf("Generate: %d %v", exit, err)
 			}
-			want := "archive.install hex phx_new --force\nphx.new my_app --database postgres --install\nphx.gen.auth Accounts User users\nanswer=y\ndeps.get\nformat --check-formatted\ncompile --warnings-as-errors\n"
-			if credo {
-				want += "credo --strict\n"
-			}
-			want += "test\n"
 			data, err := os.ReadFile(log)
-			if err != nil || string(data) != want {
-				t.Fatalf("commands: %q, %v; want %q", data, err, want)
+			if err != nil {
+				t.Fatal(err)
 			}
+			assertCheckTrace(t, data, "archive.install hex phx_new --force\nphx.new my_app --database postgres --install\nphx.gen.auth Accounts User users\nanswer=y\ndeps.get\n", credo)
 			for _, env := range []string{"dev", "test"} {
 				data, err := os.ReadFile(filepath.Join(path, "config", env+".exs"))
 				if err != nil {
@@ -93,6 +117,22 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+func TestFailedPhoenixCheckLeavesScaffoldUncommitted(t *testing.T) {
+	s, _ := fixture(t)
+	s.Env = append(s.Env, "FAIL_CHECK=1")
+	exit, path, err := Generate(s, "elixir-phoenix-liveview", "app", "target", phoenixMenu(t))
+	if exit != 1 || path != "" || err == nil {
+		t.Fatalf("result: %d %q %v", exit, path, err)
+	}
+	root := filepath.Join(s.Cwd, "target", "app")
+	if _, err := os.Stat(filepath.Join(root, "Makefile")); err != nil {
+		t.Fatalf("scaffold missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".git")); !os.IsNotExist(err) {
+		t.Fatalf("failed check initialized git: %v", err)
+	}
+}
+
 func TestMissingConfigLineFailsBeforeChecks(t *testing.T) {
 	s, log := fixture(t)
 	s.Env = append(s.Env, "NO_HOST=1")
@@ -119,6 +159,9 @@ func fixture(t *testing.T) (*sys.Session, string) {
 	script := `#!/bin/sh
 printf '%s\n' "$*" >> "$LOG"
 case "$1" in
+format)
+ if [ -n "$FAIL_CHECK" ]; then exit 1; fi
+ ;;
 phx.new)
  mkdir -p "$2/config"
  echo '[]' > "$2/mix.exs"
@@ -207,11 +250,12 @@ func TestMenuCommandsAndDirectories(t *testing.T) {
 		t.Fatalf("Generate: %d %v", exit, err)
 	}
 	target := filepath.Join(s.Cwd, "target")
-	want := "my_app my_app\n" + target + "\nphx.new my_app\n" + path + "\n" + target + "\n" + s.Cwd + "\nformat --check-formatted\ncompile --warnings-as-errors\ntest\n"
+	want := "my_app my_app\n" + target + "\nphx.new my_app\n" + path + "\n" + target + "\n" + s.Cwd + "\n"
 	data, err := os.ReadFile(log)
-	if err != nil || string(data) != want {
-		t.Fatalf("commands: %q, %v; want %q", data, err, want)
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertCheckTrace(t, data, want, false)
 }
 
 func TestBadMenuStopsBeforeAnything(t *testing.T) {

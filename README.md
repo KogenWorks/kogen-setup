@@ -92,8 +92,11 @@ non-empty targets are refused before the fetch. Published generator files withou
 commands cannot be generated until they declare them.
 
 For the Phoenix list form, the embedded template adds a `Makefile` whose `check` target
-runs formatting, test-environment compilation with warnings as errors, Credo in
-strict mode only when `mix.exs` lists `:credo`, and tests, in that order.
+runs formatting and test-environment compilation with warnings as errors concurrently
+by default. Tests run after successful compilation; Credo runs in strict mode after
+formatting only when `mix.exs` lists `:credo`. If `MIX_ENV` or `MIX_BUILD_PATH` is
+explicitly set, the checks run serially to avoid sharing build artifacts. Independent
+checks finish even when another check fails, and any failure makes the aggregate fail.
 Development and test Repo configuration reads `PGHOST` and `PGPORT`, defaulting
 to `localhost` and `5432`; generation fails if either config lacks the expected
 localhost hostname line.
