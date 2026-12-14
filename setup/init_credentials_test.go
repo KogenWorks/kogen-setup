@@ -169,3 +169,31 @@ func TestInitCredentialLiteralWrappedCurl(t *testing.T) {
 		})
 	}
 }
+
+func TestInitCredentialLiteralBundledCurl(t *testing.T) {
+	cases := []struct {
+		name, command, output string
+		found                 bool
+	}{
+		{"basic separate", "curl -su alice:topsecret https://example.com", "curl -su alice:*** https://example.com", true},
+		{"multiple switches", "curl -fsSLu alice:topsecret https://example.com", "curl -fsSLu alice:*** https://example.com", true},
+		{"proxy separate", "curl -sU proxyuser:proxypass https://example.com", "curl -sU proxyuser:*** https://example.com", true},
+		{"basic attached", "curl -sualice:topsecret https://example.com", "curl -sualice:*** https://example.com", true},
+		{"proxy attached", "curl -sUproxy:pass", "curl -sUproxy:***", true},
+		{"end options", "curl -- -su alice:topsecret -sUproxy:pass", "curl -- -su alice:topsecret -sUproxy:pass", false},
+		{"quoted switch attached", `curl -s'u'alice:secret`, `curl -s'u'alice:***`, true},
+		{"quoted switch separate", `curl -s'u' alice:secret`, `curl -s'u' alice:***`, true},
+		{"quoted value", `curl -su"alice:one:two"`, `curl -su"alice:***"`, true},
+		{"empty password", `curl -sualice:`, `curl -sualice:`, false},
+		{"separator", `curl -su; echo alice:secret`, `curl -su; echo alice:secret`, false},
+		{"other rule after boundary", `curl -- -sualice:pass https://bob:pass@example.com`, `curl -- -sualice:pass https://bob:***@example.com`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			output, found := initCredentialLiteral(tc.command)
+			if output != tc.output || found != tc.found {
+				t.Errorf("got (%q, %t), want (%q, %t)", output, found, tc.output, tc.found)
+			}
+		})
+	}
+}

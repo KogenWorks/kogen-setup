@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -126,19 +126,26 @@\n \t\t}\n \t\tif curl {\n \t\t\tstart := -1\n+\t\t\tshortAuth := -1\n+\t\t\tif strings.HasPrefix(trimmed, \"-\") && !strings.HasPrefix(trimmed, \"--\") {\n+\t\t\t\tsuffix := strings.TrimLeft(trimmed[1:], \"aBfgGiIjJkLlMnNOpqRsSvVZ#012346:\")\n+\t\t\t\tif strings.HasPrefix(suffix, \"u\") || strings.HasPrefix(suffix, \"U\") {\n+\t\t\t\t\tshortAuth = len(trimmed) - len(suffix)\n+\t\t\t\t}\n+\t\t\t}\n \t\t\tif i == userValue {\n \t\t\t\tstart = w.start\n \t\t\t} else if trimmed == \"--\" {\n \t\t\t\tcurl = false\n-\t\t\t} else if trimmed == \"-u\" || trimmed == \"-U\" || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n+\t\t\t} else if (shortAuth >= 0 && shortAuth == len(trimmed)-1) || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n \t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], \";|&\\n\\r()\") {\n \t\t\t\t\tuserValue = i + 1\n \t\t\t\t}\n \t\t\t\tcontinue\n \t\t\t} else if strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\") {\n \t\t\t\tstart = w.start + strings.IndexByte(text, '=') + 1\n-\t\t\t} else if strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\") {\n-\t\t\t\tstart = w.start + strings.Index(text, trimmed) + 2\n+\t\t\t} else if shortAuth >= 0 {\n+\t\t\t\tstart = w.start + strings.Index(text, trimmed) + shortAuth + 1\n \t\t\t}\n \t\t\tif start >= 0 {\n \t\t\t\tif colon := strings.IndexByte(command[start:w.end], ':'); colon >= 0 {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Miss detached bundled auth",
+      "scenario": "Mask only literal curl auth passwords before end of options",
+      "step": "Then setup-redact-curl-bundled-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -137,7 +137,7 @@\n \t\t\t\tstart = w.start\n \t\t\t} else if trimmed == \"--\" {\n \t\t\t\tcurl = false\n-\t\t\t} else if (shortAuth >= 0 && shortAuth == len(trimmed)-1) || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n+\t\t\t} else if (shortAuth == 1 && shortAuth == len(trimmed)-1) || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n \t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], \";|&\\n\\r()\") {\n \t\t\t\t\tuserValue = i + 1\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Miss attached bundled auth",
+      "scenario": "Mask only literal curl auth passwords before end of options",
+      "step": "Then setup-redact-curl-bundled-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -144,7 +144,7 @@\n \t\t\t\tcontinue\n \t\t\t} else if strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\") {\n \t\t\t\tstart = w.start + strings.IndexByte(text, '=') + 1\n-\t\t\t} else if shortAuth >= 0 {\n+\t\t\t} else if shortAuth == 1 {\n \t\t\t\tstart = w.start + strings.Index(text, trimmed) + shortAuth + 1\n \t\t\t}\n \t\t\tif start >= 0 {\n"
+        }
+      }
+    },
+    {
+      "name": "Miss uppercase auth in bundles",
+      "scenario": "Mask only literal curl auth passwords before end of options",
+      "step": "Then setup-redact-curl-bundled-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -129,7 +129,7 @@\n \t\t\tshortAuth := -1\n \t\t\tif strings.HasPrefix(trimmed, \"-\") && !strings.HasPrefix(trimmed, \"--\") {\n \t\t\t\tsuffix := strings.TrimLeft(trimmed[1:], \"aBfgGiIjJkLlMnNOpqRsSvVZ#012346:\")\n-\t\t\t\tif strings.HasPrefix(suffix, \"u\") || strings.HasPrefix(suffix, \"U\") {\n+\t\t\t\tif strings.HasPrefix(suffix, \"u\") || (strings.HasPrefix(suffix, \"U\") && len(trimmed)-len(suffix) == 1) {\n \t\t\t\t\tshortAuth = len(trimmed) - len(suffix)\n \t\t\t\t}\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Continue reading curl flags after end of options",
+      "scenario": "Mask only literal curl auth passwords before end of options",
+      "step": "Then setup-redact-curl-bundled-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -135,8 +135,6 @@\n \t\t\t}\n \t\t\tif i == userValue {\n \t\t\t\tstart = w.start\n-\t\t\t} else if trimmed == \"--\" {\n-\t\t\t\tcurl = false\n \t\t\t} else if (shortAuth >= 0 && shortAuth == len(trimmed)-1) || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n \t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], \";|&\\n\\r()\") {\n \t\t\t\t\tuserValue = i + 1\n"
+        }
+      }
+    },
+    {
+      "name": "Redact environment references as literals",
+      "scenario": "Mask only literal curl auth passwords before end of options",
+      "step": "Then setup-redact-curl-bundled-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -23,7 +23,7 @@\n \t\tfor end > start && (command[end-1] == '\\'' || command[end-1] == '\"') {\n \t\t\tend--\n \t\t}\n-\t\tif start < end && !environmentValue.MatchString(command[start:end]) {\n+\t\tif start < end {\n \t\t\tspans = append(spans, credentialSpan{start, end})\n \t\t}\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Lose standalone long auth options",
+      "scenario": "Mask only literal curl auth passwords before end of options",
+      "step": "Then setup-redact-curl-bundled-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -137,13 +137,11 @@\n \t\t\t\tstart = w.start\n \t\t\t} else if trimmed == \"--\" {\n \t\t\t\tcurl = false\n-\t\t\t} else if (shortAuth >= 0 && shortAuth == len(trimmed)-1) || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n+\t\t\t} else if shortAuth >= 0 && shortAuth == len(trimmed)-1 {\n \t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], \";|&\\n\\r()\") {\n \t\t\t\t\tuserValue = i + 1\n \t\t\t\t}\n \t\t\t\tcontinue\n-\t\t\t} else if strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\") {\n-\t\t\t\tstart = w.start + strings.IndexByte(text, '=') + 1\n \t\t\t} else if shortAuth >= 0 {\n \t\t\t\tstart = w.start + strings.Index(text, trimmed) + shortAuth + 1\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Interpret attached header data as auth flags",
+      "scenario": "Mask only literal curl auth passwords before end of options",
+      "step": "Then setup-redact-curl-bundled-user-flags: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -128,7 +128,7 @@\n \t\t\tstart := -1\n \t\t\tshortAuth := -1\n \t\t\tif strings.HasPrefix(trimmed, \"-\") && !strings.HasPrefix(trimmed, \"--\") {\n-\t\t\t\tsuffix := strings.TrimLeft(trimmed[1:], \"aBfgGiIjJkLlMnNOpqRsSvVZ#012346:\")\n+\t\t\t\tsuffix := strings.TrimLeft(trimmed[1:], \"aBfgGiHIjJkLlMnNOpqRsSvVZ#012346:\")\n \t\t\t\tif strings.HasPrefix(suffix, \"u\") || strings.HasPrefix(suffix, \"U\") {\n \t\t\t\t\tshortAuth = len(trimmed) - len(suffix)\n \t\t\t\t}\n"
+        }
+      }
+    }
+  ]
+}

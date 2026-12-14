@@ -130,15 +130,33 @@ func initCredentialLiteral(command string) (string, bool) {
 				start = w.start
 			} else if trimmed == "--" {
 				curl = false
-			} else if trimmed == "-u" || trimmed == "-U" || trimmed == "--user" || trimmed == "--proxy-user" {
+			} else if trimmed == "--user" || trimmed == "--proxy-user" {
 				if i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], ";|&\n\r()") {
 					userValue = i + 1
 				}
 				continue
 			} else if strings.HasPrefix(trimmed, "--user=") || strings.HasPrefix(trimmed, "--proxy-user=") {
 				start = w.start + strings.IndexByte(text, '=') + 1
-			} else if strings.HasPrefix(trimmed, "-u") || strings.HasPrefix(trimmed, "-U") {
-				start = w.start + strings.Index(text, trimmed) + 2
+			} else if strings.HasPrefix(trimmed, "-") && !strings.HasPrefix(trimmed, "--") {
+				for j := 1; j < len(trimmed); j++ {
+					c := trimmed[j]
+					if c == '\'' || c == '"' {
+						continue
+					}
+					if c == 'u' || c == 'U' {
+						if strings.Trim(trimmed[j+1:], "\"'") == "" {
+							if i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], ";|&\n\r()") {
+								userValue = i + 1
+							}
+						} else {
+							start = w.start + strings.Index(text, trimmed) + j + 1
+						}
+						break
+					}
+					if !strings.ContainsRune("aqfGgI0k46jlLMn:NZ#pJORSis231BvV", rune(c)) {
+						break
+					}
+				}
 			}
 			if start >= 0 {
 				if colon := strings.IndexByte(command[start:w.end], ':'); colon >= 0 {
