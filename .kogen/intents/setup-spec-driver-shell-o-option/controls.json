@@ -1,0 +1,61 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_spec.go": {
+        "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -215,8 +215,13 @@\n \t\tbase := path.Base(command)\n \t\tswitch base {\n \t\tcase \"sh\", \"bash\", \"dash\", \"zsh\", \"ksh\", \"node\", \"nodejs\", \"python\", \"python3\", \"elixir\", \"tsx\", \"ts-node\", \"bun\", \"deno\":\n-\t\t\tfor i++; i < len(words) && strings.HasPrefix(words[i], \"-\"); i++ {\n+\t\t\tshell := base == \"sh\" || base == \"bash\" || base == \"dash\" || base == \"zsh\" || base == \"ksh\"\n+\t\t\tfor i++; i < len(words) && (strings.HasPrefix(words[i], \"-\") || shell && words[i] == \"+o\"); i++ {\n \t\t\t\tflag := words[i]\n+\t\t\t\tif shell && (flag == \"-o\" || flag == \"+o\") {\n+\t\t\t\t\ti++\n+\t\t\t\t\tcontinue\n+\t\t\t\t}\n \t\t\t\tif flag == \"--check\" || flag == \"-c\" || flag == \"-n\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Skip -o without consuming its option name",
+      "scenario": "Distinguish shell option names from replay scripts",
+      "step": "Then setup-spec-driver-shell-o-option: the replay recognizer returns the listed result for every command:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -218,7 +218,7 @@\n \t\t\tshell := base == \"sh\" || base == \"bash\" || base == \"dash\" || base == \"zsh\" || base == \"ksh\"\n \t\t\tfor i++; i < len(words) && (strings.HasPrefix(words[i], \"-\") || shell && words[i] == \"+o\"); i++ {\n \t\t\t\tflag := words[i]\n-\t\t\t\tif shell && (flag == \"-o\" || flag == \"+o\") {\n+\t\t\t\tif shell && flag == \"+o\" {\n \t\t\t\t\ti++\n \t\t\t\t\tcontinue\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Treat +o as a script operand",
+      "scenario": "Distinguish shell option names from replay scripts",
+      "step": "Then setup-spec-driver-shell-o-option: the replay recognizer returns the listed result for every command:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -216,7 +216,7 @@\n \t\tswitch base {\n \t\tcase \"sh\", \"bash\", \"dash\", \"zsh\", \"ksh\", \"node\", \"nodejs\", \"python\", \"python3\", \"elixir\", \"tsx\", \"ts-node\", \"bun\", \"deno\":\n \t\t\tshell := base == \"sh\" || base == \"bash\" || base == \"dash\" || base == \"zsh\" || base == \"ksh\"\n-\t\t\tfor i++; i < len(words) && (strings.HasPrefix(words[i], \"-\") || shell && words[i] == \"+o\"); i++ {\n+\t\t\tfor i++; i < len(words) && strings.HasPrefix(words[i], \"-\"); i++ {\n \t\t\t\tflag := words[i]\n \t\t\t\tif shell && (flag == \"-o\" || flag == \"+o\") {\n \t\t\t\t\ti++\n"
+        }
+      }
+    },
+    {
+      "name": "Use a final option-name token as a script",
+      "scenario": "Distinguish shell option names from replay scripts",
+      "step": "Then setup-spec-driver-shell-o-option: the replay recognizer returns the listed result for every command:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -219,6 +219,9 @@\n \t\t\tfor i++; i < len(words) && (strings.HasPrefix(words[i], \"-\") || shell && words[i] == \"+o\"); i++ {\n \t\t\t\tflag := words[i]\n \t\t\t\tif shell && (flag == \"-o\" || flag == \"+o\") {\n+\t\t\t\t\tif i+2 == len(words) {\n+\t\t\t\t\t\tbreak\n+\t\t\t\t\t}\n \t\t\t\t\ti++\n \t\t\t\t\tcontinue\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Consume shell option operands for non-shell interpreters",
+      "scenario": "Distinguish shell option names from replay scripts",
+      "step": "Then setup-spec-driver-shell-o-option: the replay recognizer returns the listed result for every command:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -215,7 +215,7 @@\n \t\tbase := path.Base(command)\n \t\tswitch base {\n \t\tcase \"sh\", \"bash\", \"dash\", \"zsh\", \"ksh\", \"node\", \"nodejs\", \"python\", \"python3\", \"elixir\", \"tsx\", \"ts-node\", \"bun\", \"deno\":\n-\t\t\tshell := base == \"sh\" || base == \"bash\" || base == \"dash\" || base == \"zsh\" || base == \"ksh\"\n+\t\t\tshell := true\n \t\t\tfor i++; i < len(words) && (strings.HasPrefix(words[i], \"-\") || shell && words[i] == \"+o\"); i++ {\n \t\t\t\tflag := words[i]\n \t\t\t\tif shell && (flag == \"-o\" || flag == \"+o\") {\n"
+        }
+      }
+    },
+    {
+      "name": "Omit dash from named shell option recognition",
+      "scenario": "Distinguish shell option names from replay scripts",
+      "step": "Then setup-spec-driver-shell-o-option: the replay recognizer returns the listed result for every command:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -215,7 +215,7 @@\n \t\tbase := path.Base(command)\n \t\tswitch base {\n \t\tcase \"sh\", \"bash\", \"dash\", \"zsh\", \"ksh\", \"node\", \"nodejs\", \"python\", \"python3\", \"elixir\", \"tsx\", \"ts-node\", \"bun\", \"deno\":\n-\t\t\tshell := base == \"sh\" || base == \"bash\" || base == \"dash\" || base == \"zsh\" || base == \"ksh\"\n+\t\t\tshell := base == \"sh\" || base == \"bash\" || base == \"zsh\" || base == \"ksh\"\n \t\t\tfor i++; i < len(words) && (strings.HasPrefix(words[i], \"-\") || shell && words[i] == \"+o\"); i++ {\n \t\t\t\tflag := words[i]\n \t\t\t\tif shell && (flag == \"-o\" || flag == \"+o\") {\n"
+        }
+      }
+    }
+  ]
+}

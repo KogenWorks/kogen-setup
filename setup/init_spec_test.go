@@ -177,6 +177,20 @@ func TestInitRunsDriver(t *testing.T) {
 		driver  string
 		want    bool
 	}{
+		{"bash -o pipefail spec/replay.sh", "spec/replay.sh", true},
+		{"sh -o errexit spec/replay.sh", "spec/replay.sh", true},
+		{"dash -o errexit spec/replay.sh", "spec/replay.sh", true},
+		{"zsh -o errexit spec/replay.sh", "spec/replay.sh", true},
+		{"ksh -o errexit spec/replay.sh", "spec/replay.sh", true},
+		{"bash +o pipefail spec/replay.sh", "spec/replay.sh", true},
+		{"sh +o errexit spec/replay.sh", "spec/replay.sh", true},
+		{"dash +o errexit spec/replay.sh", "spec/replay.sh", true},
+		{"zsh +o errexit spec/replay.sh", "spec/replay.sh", true},
+		{"ksh +o errexit spec/replay.sh", "spec/replay.sh", true},
+		{"bash -o spec/replay.sh", "spec/replay.sh", false},
+		{"bash +o spec/replay.sh", "spec/replay.sh", false},
+		{"node -o errexit spec/replay.sh", "spec/replay.sh", false},
+		{"node +o errexit spec/replay.sh", "spec/replay.sh", false},
 		{"(cd . && node spec/replay.js)", "spec/replay.js", true},
 		{"(sh spec/replay.sh)", "spec/replay.sh", true},
 		{"(sh spec/replay.sh)>replay.log", "spec/replay.sh", true},

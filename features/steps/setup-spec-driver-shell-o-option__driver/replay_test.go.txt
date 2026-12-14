@@ -1,0 +1,28 @@
+package setup
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+func TestShellOReplayAcceptance(t *testing.T) {
+	var input struct {
+		Drivers  []string `json:"drivers"`
+		Commands []string `json:"commands"`
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("SHELL_O_REPLAY_INPUT")), &input); err != nil {
+		t.Fatal(err)
+	}
+	results := make([]bool, 0, len(input.Commands))
+	for _, command := range input.Commands {
+		results = append(results, initRunsDriver(command, input.Drivers))
+	}
+	data, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("SHELL_O_REPLAY_OUTPUT"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -215,8 +215,12 @@ func initRunsDriver(text string, drivers []string) bool {
 		base := path.Base(command)
 		switch base {
 		case "sh", "bash", "dash", "zsh", "ksh", "node", "nodejs", "python", "python3", "elixir", "tsx", "ts-node", "bun", "deno":
-			for i++; i < len(words) && strings.HasPrefix(words[i], "-"); i++ {
+			shell := base == "sh" || base == "bash" || base == "dash" || base == "zsh" || base == "ksh"
+			for i++; i < len(words) && (strings.HasPrefix(words[i], "-") || (shell && words[i] == "+o")); i++ {
 				flag := words[i]
+				if shell && (flag == "-o" || flag == "+o") {
+					i++
+				}
 				if flag == "--check" || flag == "-c" || flag == "-n" {
 					return false
 				}
