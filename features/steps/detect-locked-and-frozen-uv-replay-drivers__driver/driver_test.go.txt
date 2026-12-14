@@ -1,0 +1,59 @@
+package setup
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+
+	"github.com/KogenAI/kogen-coordinator/git"
+)
+
+func TestDetectLockedAndFrozenUvReplayDriversAcceptance(t *testing.T) {
+	var input []struct {
+		Target    string   `json:"target"`
+		Recipe    string   `json:"recipe"`
+		Tracked   []string `json:"tracked"`
+		Untracked []string `json:"untracked"`
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("UV_LOCKED_REPLAY_INPUT")), &input); err != nil {
+		t.Fatal(err)
+	}
+	results := []map[string]any{}
+	for _, in := range input {
+		f := initNewFx(t, true, initNothing())
+		f.write("README.md", "# app\n")
+		f.write("spec/model.qnt", "module counter {\n  var n: int\n}\n")
+		f.write("Makefile", in.Target+":\n\t"+in.Recipe+"\n")
+		for _, p := range in.Tracked {
+			f.write(p, "replayed\n")
+		}
+		f.commitAll("spec")
+		for _, p := range in.Untracked {
+			f.write(p, "replayed\n")
+		}
+		repo, err := git.Open(f.repo, f.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := repo.Head()
+		tracked, manifests, err := initTrackedManifests(repo, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp := initDiscoverSpec(repo, head, tracked, manifests)
+		replay := []string{}
+		replay = append(replay, sp.replay...)
+		checks := []string{}
+		for _, check := range sp.checks(false, nil) {
+			checks = append(checks, check.Run)
+		}
+		results = append(results, map[string]any{"target": in.Target, "recipe": in.Recipe, "replay": replay, "checks": checks})
+	}
+	data, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("UV_LOCKED_REPLAY_OUTPUT"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

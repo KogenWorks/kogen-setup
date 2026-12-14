@@ -170,6 +170,12 @@ func initRunsDriver(text string, drivers []string) bool {
 				return false
 			}
 			i++
+			for i < len(words) && (words[i] == "--locked" || words[i] == "--frozen") {
+				i++
+			}
+			if i == len(words) {
+				return false
+			}
 			command = words[i]
 			if slices.Contains(drivers, strings.TrimPrefix(command, "./")) {
 				return true
