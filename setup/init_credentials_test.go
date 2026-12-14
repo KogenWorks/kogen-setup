@@ -45,6 +45,25 @@ func TestValidateCredentials(t *testing.T) {
 	}
 }
 
+func TestInitCredentialLiteralEmptyUsernameURL(t *testing.T) {
+	cases := []struct {
+		name, command, output string
+		found                 bool
+	}{
+		{"redis literal", "redis-cli -u redis://:s3cr3tPass@localhost:6379 PING", "redis-cli -u redis://:***@localhost:6379 PING", true},
+		{"https literal", "curl https://:tok123@example.com/api", "curl https://:***@example.com/api", true},
+		{"redis environment", "redis-cli -u redis://:$REDIS_PASS@localhost:6379 PING", "redis-cli -u redis://:$REDIS_PASS@localhost:6379 PING", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			output, found := initCredentialLiteral(tc.command)
+			if output != tc.output || found != tc.found {
+				t.Errorf("got (%q, %t), want (%q, %t)", output, found, tc.output, tc.found)
+			}
+		})
+	}
+}
+
 func TestInitCredentialLiteralAuthorization(t *testing.T) {
 	cases := []struct {
 		name, command, output string

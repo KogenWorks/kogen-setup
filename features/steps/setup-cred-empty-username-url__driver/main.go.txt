@@ -1,0 +1,15 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+
+	"github.com/KogenAI/kogen-setup/setup"
+)
+
+func main() {
+	text, found := setup.ObserveCredentialEmptyUsernameURL(os.Args[1])
+	if err := json.NewEncoder(os.Stdout).Encode([]any{text, found}); err != nil {
+		panic(err)
+	}
+}

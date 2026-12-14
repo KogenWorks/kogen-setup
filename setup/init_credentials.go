@@ -8,7 +8,7 @@ import (
 
 var credentialName = regexp.MustCompile(`(?i)(^|[^a-z0-9])(token|secret|password|passwd|api[-_]?key|authorization|bearer)([^a-z0-9]|$)`)
 var authTokenName = regexp.MustCompile(`(?i)(^|[^a-z0-9])_?authtoken$`)
-var credentialURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s/@:]+:([^\s/@]+)@[^\s/]+`)
+var credentialURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s/@:]*:([^\s/@]+)@[^\s/]+`)
 var environmentValue = regexp.MustCompile(`^\$(?:[a-zA-Z_][a-zA-Z0-9_]*|\{[a-zA-Z_][a-zA-Z0-9_]*\})$`)
 
 type credentialSpan struct{ start, end int }

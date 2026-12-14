@@ -1,0 +1,71 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -9,5 +9,5 @@\n var credentialName = regexp.MustCompile(`(?i)(^|[^a-z0-9])(token|secret|password|passwd|api[-_]?key|authorization|bearer)([^a-z0-9]|$)`)\n var authTokenName = regexp.MustCompile(`(?i)(^|[^a-z0-9])_?authtoken$`)\n-var credentialURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\\s/@:]+:([^\\s/@]+)@[^\\s/]+`)\n+var credentialURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\\s/@:]*:([^\\s/@]+)@[^\\s/]+`)\n var environmentValue = regexp.MustCompile(`^\\$(?:[a-zA-Z_][a-zA-Z0-9_]*|\\{[a-zA-Z_][a-zA-Z0-9_]*\\})$`)\n \n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Reject an empty username",
+      "scenario": "Redact a Redis URL password with no username",
+      "step": "Then setup-cred-empty-username-url: scanning the command returns the specified text and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -9,5 +9,5 @@\n var credentialName = regexp.MustCompile(`(?i)(^|[^a-z0-9])(token|secret|password|passwd|api[-_]?key|authorization|bearer)([^a-z0-9]|$)`)\n var authTokenName = regexp.MustCompile(`(?i)(^|[^a-z0-9])_?authtoken$`)\n-var credentialURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\\s/@:]*:([^\\s/@]+)@[^\\s/]+`)\n+var credentialURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\\s/@:]+:([^\\s/@]+)@[^\\s/]+`)\n var environmentValue = regexp.MustCompile(`^\\$(?:[a-zA-Z_][a-zA-Z0-9_]*|\\{[a-zA-Z_][a-zA-Z0-9_]*\\})$`)\n \n"
+        }
+      }
+    },
+    {
+      "name": "Only recognize Redis password-only URLs",
+      "scenario": "Redact an HTTPS URL password with no username",
+      "step": "Then setup-cred-empty-username-url: scanning the command returns the specified text and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -29,5 +29,7 @@\n \t}\n \tfor _, m := range credentialURL.FindAllStringSubmatchIndex(command, -1) {\n-\t\tadd(m[2], m[3])\n+\t\tif command[m[2]-2] != '/' || strings.HasPrefix(strings.ToLower(command[m[0]:m[1]]), \"redis://\") {\n+\t\t\tadd(m[2], m[3])\n+\t\t}\n \t}\n \t// Shell words retain their offsets; quotes group spaces but remain in the word.\n"
+        }
+      }
+    },
+    {
+      "name": "Mask the colon as well as the password",
+      "scenario": "Redact a Redis URL password with no username",
+      "step": "Then setup-cred-empty-username-url: scanning the command returns the specified text and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -29,5 +29,5 @@\n \t}\n \tfor _, m := range credentialURL.FindAllStringSubmatchIndex(command, -1) {\n-\t\tadd(m[2], m[3])\n+\t\tadd(m[2]-1, m[3])\n \t}\n \t// Shell words retain their offsets; quotes group spaces but remain in the word.\n"
+        }
+      }
+    },
+    {
+      "name": "Report no detection even after masking the password",
+      "scenario": "Redact an HTTPS URL password with no username",
+      "step": "Then setup-cred-empty-username-url: scanning the command returns the specified text and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -123,4 +123,4 @@\n \t}\n \tb.WriteString(command[end:])\n-\treturn b.String(), true\n+\treturn b.String(), false\n }\n"
+        }
+      }
+    },
+    {
+      "name": "Treat the environment reference as a credential literal",
+      "scenario": "Leave a URL environment reference alone",
+      "step": "Then setup-cred-empty-username-url: scanning the command returns the specified text and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -29,5 +29,9 @@\n \t}\n \tfor _, m := range credentialURL.FindAllStringSubmatchIndex(command, -1) {\n-\t\tadd(m[2], m[3])\n+\t\tif environmentValue.MatchString(command[m[2]:m[3]]) {\n+\t\t\tspans = append(spans, credentialSpan{start: m[2], end: m[3]})\n+\t\t} else {\n+\t\t\tadd(m[2], m[3])\n+\t\t}\n \t}\n \t// Shell words retain their offsets; quotes group spaces but remain in the word.\n"
+        }
+      }
+    },
+    {
+      "name": "Change the environment reference despite reporting no detection",
+      "scenario": "Leave a URL environment reference alone",
+      "step": "Then setup-cred-empty-username-url: scanning the command returns the specified text and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -29,4 +29,7 @@\n \t}\n \tfor _, m := range credentialURL.FindAllStringSubmatchIndex(command, -1) {\n+\t\tif environmentValue.MatchString(command[m[2]:m[3]]) {\n+\t\t\treturn command[:m[2]] + \"***\" + command[m[3]:], false\n+\t\t}\n \t\tadd(m[2], m[3])\n \t}\n"
+        }
+      }
+    }
+  ]
+}
