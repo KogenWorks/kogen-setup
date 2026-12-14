@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_remote_host.go": {
+        "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -27,6 +27,13 @@\n \t_, _, nested := initScanRemoteSubstitutions(command, false, false, nil)\n \treturn nested\n }\n+func initRemoteCommandName(word string) string {\n+\tif initDynamic(word) || strings.ContainsAny(word, \"\\\"'\\\\\") {\n+\t\treturn word\n+\t}\n+\treturn word[strings.LastIndexByte(word, '/')+1:]\n+}\n+\n func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool {\n \tfor _, words := range parts {\n \t\tenv := false\n@@ -42,7 +49,12 @@\n \t\t\t\t}\n \t\t\t\tcontinue\n \t\t\t}\n-\t\t\tif word == \"sudo\" || word == \"command\" || word == \"time\" {\n+\t\t\tif initAssignmentRE.MatchString(word) {\n+\t\t\t\twords = words[1:]\n+\t\t\t\tcontinue\n+\t\t\t}\n+\t\t\tname := initRemoteCommandName(word)\n+\t\t\tif name == \"sudo\" || name == \"command\" || name == \"time\" {\n \t\t\t\tenv = false\n \t\t\t\twords = words[1:]\n \t\t\t\tfor len(words) > 0 {\n@@ -51,7 +63,7 @@\n \t\t\t\t\t\twords = words[1:]\n \t\t\t\t\t\tbreak\n \t\t\t\t\t}\n-\t\t\t\t\tif word == \"sudo\" && (option == \"-u\" || option == \"-g\" || option == \"-C\" || option == \"-h\") {\n+\t\t\t\t\tif name == \"sudo\" && (option == \"-u\" || option == \"-g\" || option == \"-C\" || option == \"-h\") {\n \t\t\t\t\t\tsudoOptions = true\n \t\t\t\t\t\twords = words[1:]\n \t\t\t\t\t\tif len(words) > 0 {\n@@ -59,8 +71,8 @@\n \t\t\t\t\t\t}\n \t\t\t\t\t\tcontinue\n \t\t\t\t\t}\n-\t\t\t\t\tif (word == \"sudo\" && (option == \"-E\" || option == \"-H\" || option == \"-n\")) || (word != \"sudo\" && option == \"-p\") {\n-\t\t\t\t\t\tif word == \"sudo\" {\n+\t\t\t\t\tif (name == \"sudo\" && (option == \"-E\" || option == \"-H\" || option == \"-n\")) || (name != \"sudo\" && option == \"-p\") {\n+\t\t\t\t\t\tif name == \"sudo\" {\n \t\t\t\t\t\t\tsudoOptions = true\n \t\t\t\t\t\t}\n \t\t\t\t\t\twords = words[1:]\n@@ -73,9 +85,9 @@\n \t\t\t\t}\n \t\t\t\tcontinue\n \t\t\t}\n-\t\t\tif word == \"env\" {\n+\t\t\tif name == \"env\" {\n \t\t\t\tenv = true\n-\t\t\t} else if !initAssignmentRE.MatchString(word) {\n+\t\t\t} else {\n \t\t\t\tbreak\n \t\t\t}\n \t\t\twords = words[1:]\n@@ -87,7 +99,8 @@\n \t\tfor _, w := range words[1:] {\n \t\t\targs = append(args, initUnquote(w))\n \t\t}\n-\t\tswitch words[0] {\n+\t\tname := initRemoteCommandName(words[0])\n+\t\tswitch name {\n \t\tcase \"curl\", \"wget\":\n \t\t\tif initAnyRemoteURL(args) {\n \t\t\t\treturn true\n@@ -114,7 +127,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\tcase \"ping\", \"nc\", \"telnet\", \"ssh\":\n-\t\t\tif initRemotePositional(words[0], args) {\n+\t\t\tif initRemotePositional(name, args) {\n \t\t\t\treturn true\n \t\t\t}\n \t\t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Only recognize bare curl and wget",
+      "scenario": "An absolute curl path targets a remote host",
+      "step": "Then setup-remote-host-path-qualified-commands: it returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -102,7 +102,7 @@\n \t\tname := initRemoteCommandName(words[0])\n \t\tswitch name {\n \t\tcase \"curl\", \"wget\":\n-\t\t\tif initAnyRemoteURL(args) {\n+\t\t\tif words[0] == name && initAnyRemoteURL(args) {\n \t\t\t\treturn true\n \t\t\t}\n \t\tcase \"git\":\n"
+        }
+      }
+    },
+    {
+      "name": "Only recognize bare git",
+      "scenario": "An absolute git path clones a remote repository",
+      "step": "Then setup-remote-host-path-qualified-commands: it returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -106,6 +106,9 @@\n \t\t\t\treturn true\n \t\t\t}\n \t\tcase \"git\":\n+\t\t\tif words[0] != name {\n+\t\t\t\tcontinue\n+\t\t\t}\n \t\t\ti := 1\n \t\t\tfor i < len(words) && strings.HasPrefix(words[i], \"-\") {\n \t\t\t\toption := words[i]\n"
+        }
+      }
+    },
+    {
+      "name": "Only recognize bare positional commands",
+      "scenario": "An absolute ssh path targets a remote host",
+      "step": "Then setup-remote-host-path-qualified-commands: it returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -127,7 +127,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\tcase \"ping\", \"nc\", \"telnet\", \"ssh\":\n-\t\t\tif initRemotePositional(name, args) {\n+\t\t\tif words[0] == name && initRemotePositional(name, args) {\n \t\t\t\treturn true\n \t\t\t}\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Normalize commands but not wrappers",
+      "scenario": "An absolute env path wraps remote curl",
+      "step": "Then setup-remote-host-path-qualified-commands: it returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -53,7 +53,7 @@\n \t\t\t\twords = words[1:]\n \t\t\t\tcontinue\n \t\t\t}\n-\t\t\tname := initRemoteCommandName(word)\n+\t\t\tname := word\n \t\t\tif name == \"sudo\" || name == \"command\" || name == \"time\" {\n \t\t\t\tenv = false\n \t\t\t\twords = words[1:]\n"
+        }
+      }
+    },
+    {
+      "name": "Treat loopback URLs as remote",
+      "scenario": "Absolute curl targets localhost",
+      "step": "Then setup-remote-host-path-qualified-commands: it returns false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -327,7 +327,7 @@\n \tif host == \"\" || initDynamic(host) {\n \t\treturn false\n \t}\n-\treturn !initLoopbackHost(host)\n+\treturn true\n }\n func initAnyRemoteURL(args []string) bool {\n \tfor _, arg := range args {\n"
+        }
+      }
+    },
+    {
+      "name": "Treat local relative Git sources as remote",
+      "scenario": "Absolute git clones a local repository",
+      "step": "Then setup-remote-host-path-qualified-commands: it returns false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -359,6 +359,9 @@\n \treturn false\n }\n func initRemoteGitSource(source string) bool {\n+\tif strings.HasPrefix(source, \"./\") {\n+\t\treturn true\n+\t}\n \tif initURLSchemeRE.MatchString(source) {\n \t\treturn initRemoteURL(source)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Ignore quotes in an executable path prefix",
+      "scenario": "A quoted wrapper path component is not recognized",
+      "step": "Then setup-remote-host-path-qualified-commands: it returns false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -28,7 +28,7 @@\n \treturn nested\n }\n func initRemoteCommandName(word string) string {\n-\tif initDynamic(word) || strings.ContainsAny(word, \"\\\"'\\\\\") {\n+\tif initDynamic(word) {\n \t\treturn word\n \t}\n \treturn word[strings.LastIndexByte(word, '/')+1:]\n"
+        }
+      }
+    }
+  ]
+}

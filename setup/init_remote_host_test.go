@@ -302,3 +302,51 @@ func TestInitContactsRemoteHostDoesNotExecute(t *testing.T) {
 		t.Fatalf("marker stat error = %v; expected file not to exist", err)
 	}
 }
+
+func TestInitContactsRemoteHostPathQualified(t *testing.T) {
+	cases := []struct {
+		command string
+		remote  bool
+	}{
+		{"/usr/bin/curl https://example.com", true},
+		{"/usr/bin/wget https://example.com", true},
+		{"/usr/bin/git clone https://example.com/repo.git", true},
+		{"/bin/ping example.com", true},
+		{"/usr/bin/nc example.com 443", true},
+		{"/usr/bin/telnet example.com 23", true},
+		{"/usr/bin/ssh example.com", true},
+		{"./curl https://example.com", true},
+		{"./wget https://example.com", true},
+		{"./git clone https://example.com/repo.git", true},
+		{"./ping example.com", true},
+		{"./nc example.com 443", true},
+		{"./telnet example.com 23", true},
+		{"./ssh example.com", true},
+		{"/usr/bin/env curl https://example.com", true},
+		{"/usr/bin/sudo ssh example.com", true},
+		{"/usr/bin/command /usr/bin/time /usr/bin/curl https://example.com", true},
+		{"/usr/bin/env -u FOO ./curl https://example.com", true},
+		{"/usr/bin/sudo -u deploy ./ssh -p 2222 example.com", true},
+		{"/usr/bin/curl http://localhost:8080/health", false},
+		{"/usr/bin/env /usr/bin/wget http://127.0.0.1:8080/health", false},
+		{"/usr/bin/sudo /usr/bin/ssh ::1", false},
+		{"/usr/bin/command /usr/bin/time /bin/ping 0.0.0.0", false},
+		{"/usr/bin/git clone ./repo", false},
+		{"/usr/bin/curl file:///tmp/x", false},
+		{"'/usr/bin/curl' https://example.com", false},
+		{"'/usr/bin'/env curl https://example.com", false},
+		{"FOO=/usr/bin/curl echo https://example.com", false},
+		{"/usr/[bin]/curl https://example.com", false},
+		{"~/curl https://example.com", false},
+		{"/usr/[bin]/env curl https://example.com", false},
+		{"./dir~name/curl https://example.com", true},
+		{"./dir[/curl https://example.com", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.command, func(t *testing.T) {
+			if got := initContactsRemoteHost(tc.command); got != tc.remote {
+				t.Fatalf("initContactsRemoteHost(%q) = %v, want %v", tc.command, got, tc.remote)
+			}
+		})
+	}
+}

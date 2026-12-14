@@ -7,6 +7,7 @@ import (
 )
 
 var (
+	initGlobBracketRE  = regexp.MustCompile(`\[[^]]+\]`)
 	initURLSchemeRE    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
 	initSCPTargetRE    = regexp.MustCompile(`^[^/:@\s]+@([^/:\s]+):`)
 	initGitSCPSourceRE = regexp.MustCompile(`^(?:[^/:@\s]+@)?(\[[^\]]+\]|[^/:\s]+):`)
@@ -27,6 +28,15 @@ func initSubstitutionContactsRemoteHost(command string) bool {
 	_, _, nested := initScanRemoteSubstitutions(command, false, false, nil)
 	return nested
 }
+func initRemoteCommandName(word string) string {
+	if strings.HasPrefix(word, "~") || strings.ContainsAny(word, "'\"\\$`(){}*?") || initGlobBracketRE.MatchString(word) {
+		return word
+	}
+	if i := strings.LastIndexByte(word, '/'); i >= 0 {
+		return word[i+1:]
+	}
+	return word
+}
 func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool {
 	for _, words := range parts {
 		env := false
@@ -41,6 +51,9 @@ func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool 
 					words = words[1:]
 				}
 				continue
+			}
+			if !initAssignmentRE.MatchString(word) {
+				word = initRemoteCommandName(word)
 			}
 			if word == "sudo" || word == "command" || word == "time" {
 				env = false
@@ -87,7 +100,8 @@ func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool 
 		for _, w := range words[1:] {
 			args = append(args, initUnquote(w))
 		}
-		switch words[0] {
+		command := initRemoteCommandName(words[0])
+		switch command {
 		case "curl", "wget":
 			if initAnyRemoteURL(args) {
 				return true
@@ -114,7 +128,7 @@ func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool 
 				}
 			}
 		case "ping", "nc", "telnet", "ssh":
-			if initRemotePositional(words[0], args) {
+			if initRemotePositional(command, args) {
 				return true
 			}
 		}

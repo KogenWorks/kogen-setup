@@ -1,0 +1,15 @@
+package setup
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestSetupRemoteHostPathQualifiedCommandsAcceptance(t *testing.T) {
+	args := os.Args
+	if len(args) < 3 || args[len(args)-2] != "--" {
+		t.Fatal("got no command argument, want one command after --")
+	}
+	fmt.Printf("remote-host=%t\n", initContactsRemoteHost(args[len(args)-1]))
+}
