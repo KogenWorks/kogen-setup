@@ -51,6 +51,7 @@ func initUnsetVariables(command string, env []string) []string {
 		brace int
 	}
 	var pending []assignment
+	var defaultAssignments []assignment
 	depth := 0
 	brace := 0
 	var quotes []bool
@@ -146,7 +147,11 @@ func initUnsetVariables(command string, env []string) []string {
 			depth--
 			double = quotes[len(quotes)-1]
 			quotes = quotes[:len(quotes)-1]
-		case c == '}' && brace > 0:
+		case c == '}' && brace > commandBrace:
+			if len(defaultAssignments) > 0 && defaultAssignments[len(defaultAssignments)-1].brace == brace && defaultAssignments[len(defaultAssignments)-1].depth == depth {
+				set[defaultAssignments[len(defaultAssignments)-1].name] = true
+				defaultAssignments = defaultAssignments[:len(defaultAssignments)-1]
+			}
 			brace--
 		case c == '$' && i+1 < len(command):
 			if n := name(i + 1); n != "" {
@@ -163,6 +168,8 @@ func initUnsetVariables(command string, env []string) []string {
 					len(rest) > 1 && rest[0] == ':' && (rest[1] == '-' || rest[1] == '=' || rest[1] == '+'))
 				if !defaulted {
 					refuse(n)
+				} else if n != "" && (rest[0] == '=' || len(rest) > 1 && rest[0] == ':' && rest[1] == '=') {
+					defaultAssignments = append(defaultAssignments, assignment{n, depth, brace})
 				}
 			}
 		}

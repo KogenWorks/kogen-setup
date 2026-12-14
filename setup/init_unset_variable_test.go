@@ -7,6 +7,38 @@ import (
 	"testing"
 )
 
+func TestInitUnsetVariablesAssigningDefaults(t *testing.T) {
+	cases := []struct {
+		name    string
+		command string
+		want    []string
+	}{
+		{"colon equals", "echo ${FOO:=bar} && echo $FOO", nil},
+		{"equals", "echo ${FOO=bar} && echo $FOO", nil},
+		{"adjacent braced", "echo ${FOO:=bar}${FOO}", nil},
+		{"equals braced", "echo ${FOO=bar}${FOO}", nil},
+		{"default reference", "echo ${FOO:=$BAR} && echo $FOO", []string{"BAR"}},
+		{"self reference", "echo ${FOO:=$FOO} && echo $FOO", []string{"FOO"}},
+		{"nested expansion", "echo ${FOO:=${BAR:-bar}$FOO} && echo $FOO", []string{"FOO"}},
+		{"colon minus", "echo ${FOO:-bar} && echo $FOO", []string{"FOO"}},
+		{"minus", "echo ${FOO-bar} && echo $FOO", []string{"FOO"}},
+		{"colon plus", "echo ${FOO:+bar} && echo $FOO", []string{"FOO"}},
+		{"plus", "echo ${FOO+bar} && echo $FOO", []string{"FOO"}},
+		{"empty default", "echo ${FOO:=} $FOO", nil},
+		{"nested assignments", "echo ${FOO:=${BAR:=x}$BAR} $FOO", nil},
+		{"substitution brace", "echo ${FOO:=$(echo })} $FOO", nil},
+		{"earlier refusal", "echo $BAR $FOO ${FOO=bar} $BAR $FOO", []string{"BAR", "FOO"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := initUnsetVariables(tc.command, nil)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestInitUnsetVariablesAssignmentPosition(t *testing.T) {
 	cases := []struct {
 		name    string
