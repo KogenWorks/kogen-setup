@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_spec.go": {
+        "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -151,7 +151,7 @@\n \t\t\t}\n \t\t\tcommand = words[i]\n \t\t}\n-\t\tif command == \"env\" {\n+\t\tif path.Base(command) == \"env\" {\n \t\t\ti++\n \t\t\tfor i < len(words) {\n \t\t\t\tswitch {\n@@ -160,7 +160,9 @@\n \t\t\t\t\tgoto envAssignments\n \t\t\t\tcase words[i] == \"-i\" || words[i] == \"--ignore-environment\" || strings.HasPrefix(words[i], \"--unset=\"):\n \t\t\t\t\ti++\n-\t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\":\n+\t\t\t\tcase strings.HasPrefix(words[i], \"--chdir=\"), strings.HasPrefix(words[i], \"-C\") && len(words[i]) > len(\"-C\"):\n+\t\t\t\t\ti++\n+\t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\" || words[i] == \"-C\" || words[i] == \"--chdir\":\n \t\t\t\t\ti++\n \t\t\t\t\tif i == len(words) {\n \t\t\t\t\t\treturn false\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Bare env only",
+      "scenario": "Discover the replay commands declared in the committed tree",
+      "step": "Then setup-spec-env-path-and-chdir: discovery returns exactly the declarations marked as replay for the tracked driver \"specs/replay.js\":",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -151,7 +151,7 @@\n \t\t\t}\n \t\t\tcommand = words[i]\n \t\t}\n-\t\tif path.Base(command) == \"env\" {\n+\t\tif command == \"env\" {\n \t\t\ti++\n \t\t\tfor i < len(words) {\n \t\t\t\tswitch {\n"
+        }
+      }
+    },
+    {
+      "name": "No separate short chdir option",
+      "scenario": "Discover the replay commands declared in the committed tree",
+      "step": "Then setup-spec-env-path-and-chdir: discovery returns exactly the declarations marked as replay for the tracked driver \"specs/replay.js\":",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -162,7 +162,7 @@\n \t\t\t\t\ti++\n \t\t\t\tcase strings.HasPrefix(words[i], \"--chdir=\"), strings.HasPrefix(words[i], \"-C\") && len(words[i]) > len(\"-C\"):\n \t\t\t\t\ti++\n-\t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\" || words[i] == \"-C\" || words[i] == \"--chdir\":\n+\t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\" || words[i] == \"--chdir\":\n \t\t\t\t\ti++\n \t\t\t\t\tif i == len(words) {\n \t\t\t\t\t\treturn false\n"
+        }
+      }
+    },
+    {
+      "name": "No separate long chdir option",
+      "scenario": "Discover the replay commands declared in the committed tree",
+      "step": "Then setup-spec-env-path-and-chdir: discovery returns exactly the declarations marked as replay for the tracked driver \"specs/replay.js\":",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -162,7 +162,7 @@\n \t\t\t\t\ti++\n \t\t\t\tcase strings.HasPrefix(words[i], \"--chdir=\"), strings.HasPrefix(words[i], \"-C\") && len(words[i]) > len(\"-C\"):\n \t\t\t\t\ti++\n-\t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\" || words[i] == \"-C\" || words[i] == \"--chdir\":\n+\t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\" || words[i] == \"-C\":\n \t\t\t\t\ti++\n \t\t\t\t\tif i == len(words) {\n \t\t\t\t\t\treturn false\n"
+        }
+      }
+    },
+    {
+      "name": "No equals long chdir option",
+      "scenario": "Discover the replay commands declared in the committed tree",
+      "step": "Then setup-spec-env-path-and-chdir: discovery returns exactly the declarations marked as replay for the tracked driver \"specs/replay.js\":",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -160,7 +160,7 @@\n \t\t\t\t\tgoto envAssignments\n \t\t\t\tcase words[i] == \"-i\" || words[i] == \"--ignore-environment\" || strings.HasPrefix(words[i], \"--unset=\"):\n \t\t\t\t\ti++\n-\t\t\t\tcase strings.HasPrefix(words[i], \"--chdir=\"), strings.HasPrefix(words[i], \"-C\") && len(words[i]) > len(\"-C\"):\n+\t\t\t\tcase strings.HasPrefix(words[i], \"-C\") && len(words[i]) > len(\"-C\"):\n \t\t\t\t\ti++\n \t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\" || words[i] == \"-C\" || words[i] == \"--chdir\":\n \t\t\t\t\ti++\n"
+        }
+      }
+    },
+    {
+      "name": "No attached short chdir option",
+      "scenario": "Discover the replay commands declared in the committed tree",
+      "step": "Then setup-spec-env-path-and-chdir: discovery returns exactly the declarations marked as replay for the tracked driver \"specs/replay.js\":",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -160,7 +160,7 @@\n \t\t\t\t\tgoto envAssignments\n \t\t\t\tcase words[i] == \"-i\" || words[i] == \"--ignore-environment\" || strings.HasPrefix(words[i], \"--unset=\"):\n \t\t\t\t\ti++\n-\t\t\t\tcase strings.HasPrefix(words[i], \"--chdir=\"), strings.HasPrefix(words[i], \"-C\") && len(words[i]) > len(\"-C\"):\n+\t\t\t\tcase strings.HasPrefix(words[i], \"--chdir=\"):\n \t\t\t\t\ti++\n \t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\" || words[i] == \"-C\" || words[i] == \"--chdir\":\n \t\t\t\t\ti++\n"
+        }
+      }
+    },
+    {
+      "name": "Skip env assignments only without chdir",
+      "scenario": "Discover the replay commands declared in the committed tree",
+      "step": "Then setup-spec-env-path-and-chdir: discovery returns exactly the declarations marked as replay for the tracked driver \"specs/replay.js\":",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -153,6 +153,7 @@\n \t\t}\n \t\tif path.Base(command) == \"env\" {\n \t\t\ti++\n+\t\t\tchdir := false\n \t\t\tfor i < len(words) {\n \t\t\t\tswitch {\n \t\t\t\tcase words[i] == \"--\":\n@@ -161,8 +162,10 @@\n \t\t\t\tcase words[i] == \"-i\" || words[i] == \"--ignore-environment\" || strings.HasPrefix(words[i], \"--unset=\"):\n \t\t\t\t\ti++\n \t\t\t\tcase strings.HasPrefix(words[i], \"--chdir=\"), strings.HasPrefix(words[i], \"-C\") && len(words[i]) > len(\"-C\"):\n+\t\t\t\t\tchdir = true\n \t\t\t\t\ti++\n \t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\" || words[i] == \"-C\" || words[i] == \"--chdir\":\n+\t\t\t\t\tchdir = chdir || words[i] == \"-C\" || words[i] == \"--chdir\"\n \t\t\t\t\ti++\n \t\t\t\t\tif i == len(words) {\n \t\t\t\t\t\treturn false\n@@ -173,7 +176,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\tenvAssignments:\n-\t\t\tfor i < len(words) && assignment.MatchString(words[i]) {\n+\t\t\tfor !chdir && i < len(words) && assignment.MatchString(words[i]) {\n \t\t\t\ti++\n \t\t\t}\n \t\t\tif i == len(words) {\n"
+        }
+      }
+    },
+    {
+      "name": "Accept a chdir option without a wrapped command",
+      "scenario": "Discover the replay commands declared in the committed tree",
+      "step": "Then setup-spec-env-path-and-chdir: discovery returns exactly the declarations marked as replay for the tracked driver \"specs/replay.js\":",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -163,6 +163,9 @@\n \t\t\t\tcase strings.HasPrefix(words[i], \"--chdir=\"), strings.HasPrefix(words[i], \"-C\") && len(words[i]) > len(\"-C\"):\n \t\t\t\t\ti++\n \t\t\t\tcase words[i] == \"-u\" || words[i] == \"--unset\" || words[i] == \"-C\" || words[i] == \"--chdir\":\n+\t\t\t\t\tif (words[i] == \"-C\" || words[i] == \"--chdir\") && i+1 == len(words) {\n+\t\t\t\t\t\treturn true\n+\t\t\t\t\t}\n \t\t\t\t\ti++\n \t\t\t\t\tif i == len(words) {\n \t\t\t\t\t\treturn false\n"
+        }
+      }
+    }
+  ]
+}

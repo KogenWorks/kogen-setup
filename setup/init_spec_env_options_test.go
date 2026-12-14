@@ -18,6 +18,19 @@ func TestInitRunsDriverEnvOptions(t *testing.T) {
 		{`env -u spec/replay.js`, []string{"spec/replay.js"}, false},
 		{`env -- -i node spec/replay.js`, []string{"spec/replay.js"}, false},
 		{`env -i CI=1 node spec/replay.js`, []string{"spec/replay.js"}, true},
+		{`/usr/bin/env node spec/replay.js`, []string{"spec/replay.js"}, true},
+		{`env -C subdir node spec/replay.js`, []string{"spec/replay.js"}, true},
+		{`env --chdir subdir node spec/replay.js`, []string{"spec/replay.js"}, true},
+		{`env --chdir=subdir node spec/replay.js`, []string{"spec/replay.js"}, true},
+		{`env -Csubdir node spec/replay.js`, []string{"spec/replay.js"}, true},
+		{`env -C subdir CI=1 node spec/replay.js`, []string{"spec/replay.js"}, true},
+		{`env -C`, []string{"spec/replay.js"}, false},
+		{`env --chdir`, []string{"spec/replay.js"}, false},
+		{`env --chdir=`, []string{"spec/replay.js"}, false},
+		{`env -C spec/replay.js`, []string{"spec/replay.js"}, false},
+		{`env --chdir spec/replay.js`, []string{"spec/replay.js"}, false},
+		{`env -Csubdir`, []string{"spec/replay.js"}, false},
+		{`env --chdir=subdir`, []string{"spec/replay.js"}, false},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			if got := initRunsDriver(tc.command, tc.drivers); got != tc.want {

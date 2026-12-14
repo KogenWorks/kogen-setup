@@ -151,7 +151,7 @@ func initRunsDriver(text string, drivers []string) bool {
 			}
 			command = words[i]
 		}
-		if command == "env" {
+		if path.Base(command) == "env" {
 			i++
 			for i < len(words) {
 				switch {
@@ -160,11 +160,13 @@ func initRunsDriver(text string, drivers []string) bool {
 					goto envAssignments
 				case words[i] == "-i" || words[i] == "--ignore-environment" || strings.HasPrefix(words[i], "--unset="):
 					i++
-				case words[i] == "-u" || words[i] == "--unset":
+				case words[i] == "-u" || words[i] == "--unset" || words[i] == "-C" || words[i] == "--chdir":
 					i++
 					if i == len(words) {
 						return false
 					}
+					i++
+				case strings.HasPrefix(words[i], "--chdir=") || strings.HasPrefix(words[i], "-C"):
 					i++
 				default:
 					goto envAssignments
