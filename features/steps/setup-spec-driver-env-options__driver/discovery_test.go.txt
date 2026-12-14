@@ -1,0 +1,82 @@
+package setup
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/KogenAI/kogen-coordinator/git"
+)
+
+func TestSpecDriverEnvOptionsAcceptance(t *testing.T) {
+	var fixtures []struct {
+		Source  string   `json:"source"`
+		Command string   `json:"command"`
+		Tracked []string `json:"tracked"`
+	}
+	input, err := os.ReadFile(os.Getenv("SPEC_DRIVER_ENV_INPUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(input, &fixtures); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		Source  string   `json:"source"`
+		Command string   `json:"command"`
+		Replay  []string `json:"replay"`
+	}
+	results := make([]result, 0, len(fixtures))
+	for _, fixture := range fixtures {
+		root := t.TempDir()
+		write := func(rel, text string) {
+			t.Helper()
+			p := filepath.Join(root, rel)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("spec/model.qnt", "module replay {}\n")
+		for _, driver := range fixture.Tracked {
+			write(driver, "")
+		}
+		switch fixture.Source {
+		case "npm":
+			pkg, err := json.Marshal(map[string]any{"scripts": map[string]string{"replay": fixture.Command}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			write("package.json", string(pkg))
+		case "make":
+			write("Makefile", "replay:\n\t"+fixture.Command+"\n")
+		default:
+			t.Fatalf("got source %q, want npm or make", fixture.Source)
+		}
+		initTestRun(t, root, "git", "init", "-q")
+		initTestRun(t, root, "git", "add", ".")
+		initTestRun(t, root, "git", "-c", "user.name=Replay Fixture", "-c", "user.email=replay@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "spec")
+		env := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		repo, err := git.Open(root, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := repo.Head()
+		tracked, manifests, err := initTrackedManifests(repo, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := initDiscoverSpec(repo, head, tracked, manifests)
+		results = append(results, result{fixture.Source, fixture.Command, append([]string{}, spec.replay...)})
+	}
+	data, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("SPEC_DRIVER_ENV_OUTPUT"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

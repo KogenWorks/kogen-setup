@@ -1,0 +1,130 @@
+{
+  "expected": [
+    {
+      "source": "npm",
+      "command": "env -u NODE_OPTIONS node spec/replay.js",
+      "replay": [
+        "npm run replay"
+      ]
+    },
+    {
+      "source": "make",
+      "command": "env -i python3 spec/replay.py",
+      "replay": [
+        "make replay"
+      ]
+    },
+    {
+      "source": "make",
+      "command": "env --unset NODE_OPTIONS -- node spec/replay.js",
+      "replay": [
+        "make replay"
+      ]
+    },
+    {
+      "source": "npm",
+      "command": "env --unset=NODE_OPTIONS --ignore-environment node spec/replay.js",
+      "replay": [
+        "npm run replay"
+      ]
+    },
+    {
+      "source": "npm",
+      "command": "env -- node spec/replay.js",
+      "replay": [
+        "npm run replay"
+      ]
+    },
+    {
+      "source": "npm",
+      "command": "env -u NODE_OPTIONS node -e \"1\"",
+      "replay": []
+    }
+  ],
+  "good": [
+    {
+      "source": "npm",
+      "command": "env -u NODE_OPTIONS node spec/replay.js",
+      "replay": [
+        "npm run replay"
+      ]
+    },
+    {
+      "source": "make",
+      "command": "env -i python3 spec/replay.py",
+      "replay": [
+        "make replay"
+      ]
+    },
+    {
+      "source": "make",
+      "command": "env --unset NODE_OPTIONS -- node spec/replay.js",
+      "replay": [
+        "make replay"
+      ]
+    },
+    {
+      "source": "npm",
+      "command": "env --unset=NODE_OPTIONS --ignore-environment node spec/replay.js",
+      "replay": [
+        "npm run replay"
+      ]
+    },
+    {
+      "source": "npm",
+      "command": "env -- node spec/replay.js",
+      "replay": [
+        "npm run replay"
+      ]
+    },
+    {
+      "source": "npm",
+      "command": "env -u NODE_OPTIONS node -e \"1\"",
+      "replay": []
+    }
+  ],
+  "bad": [
+    {
+      "source": "npm",
+      "command": "env -u NODE_OPTIONS node spec/replay.js",
+      "replay": [
+        "npm run replay"
+      ]
+    },
+    {
+      "source": "make",
+      "command": "env -i python3 spec/replay.py",
+      "replay": [
+        "make replay"
+      ]
+    },
+    {
+      "source": "make",
+      "command": "env --unset NODE_OPTIONS -- node spec/replay.js",
+      "replay": [
+        "make replay"
+      ]
+    },
+    {
+      "source": "npm",
+      "command": "env --unset=NODE_OPTIONS --ignore-environment node spec/replay.js",
+      "replay": [
+        "npm run replay"
+      ]
+    },
+    {
+      "source": "npm",
+      "command": "env -- node spec/replay.js",
+      "replay": [
+        "npm run replay"
+      ]
+    },
+    {
+      "source": "npm",
+      "command": "env -u NODE_OPTIONS node -e \"1\"",
+      "replay": [
+        "npm run replay"
+      ]
+    }
+  ]
+}

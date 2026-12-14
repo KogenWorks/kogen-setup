@@ -102,7 +102,7 @@ func TestInitGitCopyHeadMatchesCommittedTree(t *testing.T) {
 }
 
 func TestInitRestoresExportIgnoredInputsAcrossBatches(t *testing.T) {
-	check := `test "$(cat ignored-input.txt)" = committed && test "$(ls bulk | wc -l)" = 800 && test -z "$(grep -L '^committed$' bulk/*.txt)"`
+	check := `test "$(cat ignored-input.txt)" = committed && test "$(ls bulk | wc -l)" -eq 800 && test -z "$(grep -L '^committed$' bulk/*.txt)"`
 	f := initNewFx(t, true, initSubmit(map[string]any{"checks": initCheckList("export-ignored", check)}), initNothing())
 	f.write(".gitattributes", "ignored-input.txt export-ignore\nbulk/** export-ignore\n")
 	f.write("ignored-input.txt", "committed\n")

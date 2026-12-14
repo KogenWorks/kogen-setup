@@ -153,6 +153,24 @@ func initRunsDriver(text string, drivers []string) bool {
 		}
 		if command == "env" {
 			i++
+			for i < len(words) {
+				switch {
+				case words[i] == "--":
+					i++
+					goto envAssignments
+				case words[i] == "-i" || words[i] == "--ignore-environment" || strings.HasPrefix(words[i], "--unset="):
+					i++
+				case words[i] == "-u" || words[i] == "--unset":
+					i++
+					if i == len(words) {
+						return false
+					}
+					i++
+				default:
+					goto envAssignments
+				}
+			}
+		envAssignments:
 			for i < len(words) && assignment.MatchString(words[i]) {
 				i++
 			}

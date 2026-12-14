@@ -25,9 +25,11 @@ func initEndLines(t *testing.T, stderr string, want ...string) {
 	got := strings.Split(stderr, "\n")
 	at := -1
 	for _, w := range want {
+		pattern := strings.ReplaceAll(regexp.QuoteMeta(w), "finished in 0s", `finished in [0-9]+s`)
+		match := regexp.MustCompile("^" + pattern + "$")
 		found := -1
 		for i := at + 1; i < len(got); i++ {
-			if got[i] == w {
+			if match.MatchString(got[i]) {
 				found = i
 				break
 			}
