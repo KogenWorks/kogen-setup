@@ -120,7 +120,7 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 		}
 	}
 	var ready *runReady
-	if (named || four) && menuFile.StartingPoints[0].RunReady != nil {
+	if (named || four) && menuFile.StartingPoints[0].RunReady != nil && string(menuFile.StartingPoints[0].RunReady) != "null" {
 		ready, err = parseRunReady(menuFile.StartingPoints[0].RunReady)
 		if err != nil {
 			return 1, "", err

@@ -41,6 +41,57 @@ func TestRunReadyValidation(t *testing.T) {
 	}
 }
 
+func TestGenerateRunReadyDeclarations(t *testing.T) {
+	for _, form := range []struct {
+		name     string
+		commands any
+	}{
+		{"named", map[string]string{"create": "mkdir {{app}}", "build": "echo build > order", "test": "echo test >> order", "run": "echo run >> order"}},
+		{"four-string", []string{"mkdir {{app}}", "echo build > {{app}}/order", "echo test >> {{app}}/order", "echo run >> {{app}}/order"}},
+	} {
+		for _, tc := range []struct {
+			name, declaration, wantError string
+		}{
+			{"null", `null`, ""},
+			{"omitted", "", ""},
+			{"string", `"ready"`, "invalid run_ready"},
+			{"number", `5`, "invalid run_ready"},
+			{"object", `{}`, "invalid run_ready"},
+			{"remote", `{"url":"http://192.0.2.1:80/","body":"ok"}`, "invalid run_ready url"},
+		} {
+			t.Run(form.name+"/"+tc.name, func(t *testing.T) {
+				s, _ := fixture(t)
+				point := map[string]any{"commands": form.commands}
+				if tc.declaration != "" {
+					point["run_ready"] = json.RawMessage(tc.declaration)
+				}
+				prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+					json.NewEncoder(w).Encode(map[string]any{"starting_points": []any{point}})
+				})
+				exit, path, err := Generate(s, "demo", "app", "target", prefix)
+				target := filepath.Join(s.Cwd, "target")
+				if tc.wantError != "" {
+					if exit != 1 || path != "" || err == nil || err.Error() != tc.wantError {
+						t.Fatalf("got %d %q %v, want exit 1, empty path and %q", exit, path, err, tc.wantError)
+					}
+					if _, err := os.Stat(target); !os.IsNotExist(err) {
+						t.Fatalf("got target stat %v, want absent", err)
+					}
+					return
+				}
+				root := filepath.Join(target, "app")
+				if exit != 0 || path != root || err != nil {
+					t.Fatalf("got %d %q %v, want exit 0, path %q and nil error", exit, path, err, root)
+				}
+				data, err := os.ReadFile(filepath.Join(root, "order"))
+				if err != nil || string(data) != "build\ntest\nrun\n" {
+					t.Fatalf("got order %q %v, want build, test, run", data, err)
+				}
+			})
+		}
+	}
+}
+
 func TestReadinessRetriesIncompleteWrongResponses(t *testing.T) {
 	for _, tc := range []struct{ name, mode, body string }{
 		{"non-200", "status", "ok"},
