@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_unset_variable.go": {
+        "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -43,6 +43,7 @@\n \tisSpace := func(c byte) bool { return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r' || c == '\\v' || c == '\\f' }\n \tboundary := true\n \tcommandPosition := true\n+\tdeclaration := false\n \tsingle, double := false, false\n \ttype assignment struct {\n \t\tname  string\n@@ -53,7 +54,7 @@\n \tdepth := 0\n \tbrace := 0\n \tvar quotes []bool\n-\tvar positions []bool\n+\tvar positions [][2]bool\n \tcommandBrace := 0\n \tvar commandBraces []int\n \tfor i := 0; i < len(command); i++ {\n@@ -82,11 +83,14 @@\n \t\t}\n \t\tif !double && brace == commandBrace && (c == ';' || c == '&' || c == '|' || c == '\\n') {\n \t\t\tcommandPosition = true\n+\t\t\tdeclaration = false\n \t\t}\n-\t\tif atBoundary && !double {\n+\t\tif atBoundary && !double && brace == commandBrace {\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n-\t\t\t\tpending = append(pending, assignment{n, depth, brace})\n-\t\t\t} else if n == \"for\" && commandPosition && brace == commandBrace && i+3 < len(command) && isSpace(command[i+3]) {\n+\t\t\t\tif commandPosition || declaration {\n+\t\t\t\t\tpending = append(pending, assignment{n, depth, brace})\n+\t\t\t\t}\n+\t\t\t} else if n == \"for\" && commandPosition && i+3 < len(command) && isSpace(command[i+3]) {\n \t\t\t\tj := i + 3\n \t\t\t\tfor j < len(command) && isSpace(command[j]) {\n \t\t\t\t\tj++\n@@ -95,10 +99,16 @@\n \t\t\t\t\tset[v] = true\n \t\t\t\t}\n \t\t\t}\n-\t\t\tif !boundary && brace == commandBrace {\n+\t\t\tif !boundary {\n \t\t\t\tn := name(i)\n \t\t\t\tif n == \"\" || i+len(n) >= len(command) || command[i+len(n)] != '=' {\n \t\t\t\t\tkeyword := commandPosition && i+len(n) < len(command) && isSpace(command[i+len(n)])\n+\t\t\t\t\tif keyword {\n+\t\t\t\t\t\tswitch n {\n+\t\t\t\t\t\tcase \"export\", \"readonly\", \"local\", \"typeset\", \"declare\":\n+\t\t\t\t\t\t\tdeclaration = true\n+\t\t\t\t\t\t}\n+\t\t\t\t\t}\n \t\t\t\t\tswitch n {\n \t\t\t\t\tcase \"if\", \"then\", \"elif\", \"else\", \"while\", \"until\", \"do\":\n \t\t\t\t\tdefault:\n@@ -116,15 +126,16 @@\n \t\tcase c == '\"':\n \t\t\tdouble = !double\n \t\tcase c == '(' && (!double || i > 0 && command[i-1] == '$'):\n-\t\t\tpositions = append(positions, commandPosition)\n+\t\t\tpositions = append(positions, [2]bool{commandPosition, declaration})\n \t\t\tcommandBraces = append(commandBraces, commandBrace)\n \t\t\tcommandBrace = brace\n \t\t\tcommandPosition = true\n+\t\t\tdeclaration = false\n \t\t\tdepth++\n \t\t\tquotes = append(quotes, double)\n \t\t\tdouble = false\n \t\tcase c == ')' && !double && depth > 0:\n-\t\t\tcommandPosition = positions[len(positions)-1]\n+\t\t\tcommandPosition, declaration = positions[len(positions)-1][0], positions[len(positions)-1][1]\n \t\t\tpositions = positions[:len(positions)-1]\n \t\t\tcommandBrace = commandBraces[len(commandBraces)-1]\n \t\t\tcommandBraces = commandBraces[:len(commandBraces)-1]\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "ordinary arguments set shell names",
+      "scenario": "An echo argument does not set FOO",
+      "step": "Then setup-unset-vars-arg-assignments: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -87,7 +87,7 @@\n \t\t}\n \t\tif atBoundary && !double && brace == commandBrace {\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n-\t\t\t\tif commandPosition || declaration {\n+\t\t\t\tif atBoundary {\n \t\t\t\t\tpending = append(pending, assignment{n, depth, brace})\n \t\t\t\t}\n \t\t\t} else if n == \"for\" && commandPosition && i+3 < len(command) && isSpace(command[i+3]) {\n"
+        }
+      }
+    },
+    {
+      "name": "prefix assignments do not set shell names",
+      "scenario": "A later prefix assignment can read FOO",
+      "step": "Then setup-unset-vars-arg-assignments: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -87,7 +87,7 @@\n \t\t}\n \t\tif atBoundary && !double && brace == commandBrace {\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n-\t\t\t\tif commandPosition || declaration {\n+\t\t\t\tif declaration {\n \t\t\t\t\tpending = append(pending, assignment{n, depth, brace})\n \t\t\t\t}\n \t\t\t} else if n == \"for\" && commandPosition && i+3 < len(command) && isSpace(command[i+3]) {\n"
+        }
+      }
+    },
+    {
+      "name": "omit export declaration assignments",
+      "scenario": "Export assignments set FOO",
+      "step": "Then setup-unset-vars-arg-assignments: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -106,7 +106,7 @@\n \t\t\t\t\tif keyword {\n \t\t\t\t\t\tswitch n {\n \t\t\t\t\t\tcase \"export\", \"readonly\", \"local\", \"typeset\", \"declare\":\n-\t\t\t\t\t\t\tdeclaration = true\n+\t\t\t\t\t\t\tdeclaration = n != \"export\"\n \t\t\t\t\t\t}\n \t\t\t\t\t}\n \t\t\t\t\tswitch n {\n"
+        }
+      }
+    },
+    {
+      "name": "omit readonly declaration assignments",
+      "scenario": "Readonly assignments set FOO",
+      "step": "Then setup-unset-vars-arg-assignments: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -106,7 +106,7 @@\n \t\t\t\t\tif keyword {\n \t\t\t\t\t\tswitch n {\n \t\t\t\t\t\tcase \"export\", \"readonly\", \"local\", \"typeset\", \"declare\":\n-\t\t\t\t\t\t\tdeclaration = true\n+\t\t\t\t\t\t\tdeclaration = n != \"readonly\"\n \t\t\t\t\t\t}\n \t\t\t\t\t}\n \t\t\t\t\tswitch n {\n"
+        }
+      }
+    },
+    {
+      "name": "omit local declaration assignments",
+      "scenario": "Local assignments set FOO",
+      "step": "Then setup-unset-vars-arg-assignments: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -106,7 +106,7 @@\n \t\t\t\t\tif keyword {\n \t\t\t\t\t\tswitch n {\n \t\t\t\t\t\tcase \"export\", \"readonly\", \"local\", \"typeset\", \"declare\":\n-\t\t\t\t\t\t\tdeclaration = true\n+\t\t\t\t\t\t\tdeclaration = n != \"local\"\n \t\t\t\t\t\t}\n \t\t\t\t\t}\n \t\t\t\t\tswitch n {\n"
+        }
+      }
+    },
+    {
+      "name": "omit typeset declaration assignments",
+      "scenario": "Typeset assignments set FOO",
+      "step": "Then setup-unset-vars-arg-assignments: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -106,7 +106,7 @@\n \t\t\t\t\tif keyword {\n \t\t\t\t\t\tswitch n {\n \t\t\t\t\t\tcase \"export\", \"readonly\", \"local\", \"typeset\", \"declare\":\n-\t\t\t\t\t\t\tdeclaration = true\n+\t\t\t\t\t\t\tdeclaration = n != \"typeset\"\n \t\t\t\t\t\t}\n \t\t\t\t\t}\n \t\t\t\t\tswitch n {\n"
+        }
+      }
+    },
+    {
+      "name": "omit declare declaration assignments",
+      "scenario": "Declare assignments set FOO",
+      "step": "Then setup-unset-vars-arg-assignments: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -106,7 +106,7 @@\n \t\t\t\t\tif keyword {\n \t\t\t\t\t\tswitch n {\n \t\t\t\t\t\tcase \"export\", \"readonly\", \"local\", \"typeset\", \"declare\":\n-\t\t\t\t\t\t\tdeclaration = true\n+\t\t\t\t\t\t\tdeclaration = n != \"declare\"\n \t\t\t\t\t\t}\n \t\t\t\t\t}\n \t\t\t\t\tswitch n {\n"
+        }
+      }
+    }
+  ]
+}

@@ -43,6 +43,7 @@ func initUnsetVariables(command string, env []string) []string {
 	isSpace := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' }
 	boundary := true
 	commandPosition := true
+	declaration := false
 	single, double := false, false
 	type assignment struct {
 		name  string
@@ -54,6 +55,7 @@ func initUnsetVariables(command string, env []string) []string {
 	brace := 0
 	var quotes []bool
 	var positions []bool
+	var declarations []bool
 	commandBrace := 0
 	var commandBraces []int
 	for i := 0; i < len(command); i++ {
@@ -82,10 +84,13 @@ func initUnsetVariables(command string, env []string) []string {
 		}
 		if !double && brace == commandBrace && (c == ';' || c == '&' || c == '|' || c == '\n') {
 			commandPosition = true
+			declaration = false
 		}
 		if atBoundary && !double {
 			if n := name(i); n != "" && i+len(n) < len(command) && command[i+len(n)] == '=' {
-				pending = append(pending, assignment{n, depth, brace})
+				if brace == commandBrace && (commandPosition || declaration) {
+					pending = append(pending, assignment{n, depth, brace})
+				}
 			} else if n == "for" && commandPosition && brace == commandBrace && i+3 < len(command) && isSpace(command[i+3]) {
 				j := i + 3
 				for j < len(command) && isSpace(command[j]) {
@@ -104,6 +109,12 @@ func initUnsetVariables(command string, env []string) []string {
 					default:
 						keyword = false
 					}
+					if commandPosition && i+len(n) < len(command) && (isSpace(command[i+len(n)]) || command[i+len(n)] == ';' || command[i+len(n)] == '&' || command[i+len(n)] == '|' || command[i+len(n)] == ')') {
+						switch n {
+						case "export", "readonly", "local", "typeset", "declare":
+							declaration = true
+						}
+					}
 					commandPosition = keyword || commandPosition && (c == '{' || c == '!') && i+1 < len(command) && isSpace(command[i+1])
 				}
 			}
@@ -117,6 +128,8 @@ func initUnsetVariables(command string, env []string) []string {
 			double = !double
 		case c == '(' && (!double || i > 0 && command[i-1] == '$'):
 			positions = append(positions, commandPosition)
+			declarations = append(declarations, declaration)
+			declaration = false
 			commandBraces = append(commandBraces, commandBrace)
 			commandBrace = brace
 			commandPosition = true
@@ -126,6 +139,8 @@ func initUnsetVariables(command string, env []string) []string {
 		case c == ')' && !double && depth > 0:
 			commandPosition = positions[len(positions)-1]
 			positions = positions[:len(positions)-1]
+			declaration = declarations[len(declarations)-1]
+			declarations = declarations[:len(declarations)-1]
 			commandBrace = commandBraces[len(commandBraces)-1]
 			commandBraces = commandBraces[:len(commandBraces)-1]
 			depth--

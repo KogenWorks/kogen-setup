@@ -7,6 +7,38 @@ import (
 	"testing"
 )
 
+func TestInitUnsetVariablesAssignmentPosition(t *testing.T) {
+	cases := []struct {
+		name    string
+		command string
+		want    []string
+	}{
+		{"echo argument", "echo FOO=1; echo $FOO", []string{"FOO"}},
+		{"make argument", "make TARGET=all && echo $TARGET", []string{"TARGET"}},
+		{"builtin argument", "echo export FOO=1; echo $FOO", []string{"FOO"}},
+		{"declaration boundary", "export FOO=1; make TARGET=all && echo $FOO $TARGET", []string{"TARGET"}},
+		{"prefix", "FOO=1 sh -c true", nil},
+		{"standalone", "FOO=1; echo $FOO", nil},
+		{"later prefix", "FOO=1 BAR=$FOO sh -c true", nil},
+		{"export", "export FOO=1; echo $FOO", nil},
+		{"readonly", "readonly FOO=1; echo $FOO", nil},
+		{"local", "local FOO=1; echo $FOO", nil},
+		{"typeset", "typeset FOO=1; echo $FOO", nil},
+		{"declare", "declare FOO=1; echo $FOO", nil},
+		{"argument value", "echo FOO=$BAR; echo $FOO $BAR", []string{"BAR", "FOO"}},
+		{"declaration value", "export FOO=$FOO; echo $FOO", []string{"FOO"}},
+		{"substitution boundary", "export FOO=$(echo BAR=1); echo $BAR", []string{"BAR"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := initUnsetVariables(tc.command, nil)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestValidateUnsetVariables(t *testing.T) {
 	const tail = ", which is not set in the init environment; use a literal value or a project path instead"
 	env := InitContext{Env: []string{"SET_ONE=1"}}
