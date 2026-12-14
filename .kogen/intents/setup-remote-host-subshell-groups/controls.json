@@ -1,0 +1,71 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_remote_host.go": {
+        "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -196,6 +196,9 @@\n \t\t\t\treturn out.String(), i, remote\n \t\t\t}\n \t\t}\n+\t\tif quote == 0 && (c == '(' || c == ')') {\n+\t\t\tc = ';'\n+\t\t}\n \t\tout.WriteByte(c)\n \t\twordStart = quote == 0 && strings.ContainsRune(\" \\t\\n;|&()<>\", rune(c))\n \t}\n@@ -220,8 +223,6 @@\n \treturn \"\", -1\n }\n \n-// initCommandParts splits command outside quotes on ; & | and newline into whitespace\n-// separated words. Words keep their quotes, so a quoted word is never a literal command word.\n func initCommandParts(command string) [][]string {\n \tvar parts [][]string\n \tvar words []string\n@@ -235,7 +236,7 @@\n \t\t}\n \t}\n \tflushPart := func() { flushWord(); parts = append(parts, words); words = nil }\n-\tfor _, r := range command {\n+\tfor i, r := range command {\n \t\tswitch {\n \t\tcase escaped:\n \t\t\tword.WriteRune(r)\n@@ -251,6 +252,9 @@\n \t\tcase r == '\\'' || r == '\"':\n \t\t\tquote = r\n \t\t\tword.WriteRune(r)\n+\t\tcase (r == '{' || r == '}') && len(words) == 0 && word.Len() == 0 &&\n+\t\t\t(i+1 == len(command) || strings.ContainsRune(\" \\t\\n;|&<>\", rune(command[i+1]))):\n+\t\t\tflushPart()\n \t\tcase r == ';' || r == '&' || r == '|' || r == '\\n':\n \t\t\tflushPart()\n \t\tcase unicode.IsSpace(r):\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "miss-subshell-boundaries",
+      "scenario": "Remote curl in a subshell",
+      "step": "Then setup-remote-host-subshell-groups: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -196,9 +196,6 @@\n \t\t\t\treturn out.String(), i, remote\n \t\t\t}\n \t\t}\n-\t\tif quote == 0 && (c == '(' || c == ')') {\n-\t\t\tc = ';'\n-\t\t}\n \t\tout.WriteByte(c)\n \t\twordStart = quote == 0 && strings.ContainsRune(\" \\t\\n;|&()<>\", rune(c))\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "miss-grouped-git-clone",
+      "scenario": "Remote git clone in a subshell",
+      "step": "Then setup-remote-host-subshell-groups: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -104,7 +104,7 @@\n \t\t\t\tif action == \"ls-remote\" && initAnyRemoteGit(args[i:]) {\n \t\t\t\t\treturn true\n \t\t\t\t}\n-\t\t\t\tif action == \"fetch\" || action == \"pull\" || action == \"clone\" {\n+\t\t\t\tif action == \"fetch\" || action == \"pull\" {\n \t\t\t\t\tsource := initGitRepository(action, args[i:])\n \t\t\t\t\tif initRemoteGitSource(source) || (sudoOptions && action == \"fetch\" && source == \"origin\") || (action == \"pull\" && !strings.HasPrefix(source, \"./\") && !strings.HasPrefix(source, \"../\") && !strings.HasPrefix(source, \"/\") && !initDynamic(source) && remotes[source]) {\n \t\t\t\t\t\treturn true\n"
+        }
+      }
+    },
+    {
+      "name": "miss-brace-boundaries",
+      "scenario": "Remote curl in a brace group",
+      "step": "Then setup-remote-host-subshell-groups: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -236,7 +236,7 @@\n \t\t}\n \t}\n \tflushPart := func() { flushWord(); parts = append(parts, words); words = nil }\n-\tfor i, r := range command {\n+\tfor _, r := range command {\n \t\tswitch {\n \t\tcase escaped:\n \t\t\tword.WriteRune(r)\n@@ -252,9 +252,6 @@\n \t\tcase r == '\\'' || r == '\"':\n \t\t\tquote = r\n \t\t\tword.WriteRune(r)\n-\t\tcase (r == '{' || r == '}') && len(words) == 0 && word.Len() == 0 &&\n-\t\t\t(i+1 == len(command) || strings.ContainsRune(\" \\t\\n;|&<>\", rune(command[i+1]))):\n-\t\t\tflushPart()\n \t\tcase r == ';' || r == '&' || r == '|' || r == '\\n':\n \t\t\tflushPart()\n \t\tcase unicode.IsSpace(r):\n"
+        }
+      }
+    },
+    {
+      "name": "miss-grouped-ssh",
+      "scenario": "Remote ssh in a subshell",
+      "step": "Then setup-remote-host-subshell-groups: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -111,7 +111,7 @@\n \t\t\t\t\t}\n \t\t\t\t}\n \t\t\t}\n-\t\tcase \"ping\", \"nc\", \"telnet\", \"ssh\":\n+\t\tcase \"ping\", \"nc\", \"telnet\":\n \t\t\tif initRemotePositional(args) {\n \t\t\t\treturn true\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "mark-ipv4-loopback-remote",
+      "scenario": "IPv4 loopback curl in a subshell",
+      "step": "Then setup-remote-host-subshell-groups: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -274,7 +274,7 @@\n }\n func initLoopbackHost(host string) bool {\n \tswitch strings.ToLower(strings.Trim(host, \"[]\")) {\n-\tcase \"localhost\", \"127.0.0.1\", \"::1\", \"0.0.0.0\":\n+\tcase \"localhost\", \"::1\", \"0.0.0.0\":\n \t\treturn true\n \t}\n \treturn false\n"
+        }
+      }
+    },
+    {
+      "name": "mark-localhost-remote",
+      "scenario": "Localhost curl in a brace group",
+      "step": "Then setup-remote-host-subshell-groups: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -274,7 +274,7 @@\n }\n func initLoopbackHost(host string) bool {\n \tswitch strings.ToLower(strings.Trim(host, \"[]\")) {\n-\tcase \"localhost\", \"127.0.0.1\", \"::1\", \"0.0.0.0\":\n+\tcase \"127.0.0.1\", \"::1\", \"0.0.0.0\":\n \t\treturn true\n \t}\n \treturn false\n"
+        }
+      }
+    }
+  ]
+}

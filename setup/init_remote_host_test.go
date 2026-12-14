@@ -189,3 +189,43 @@ func TestInitValidatePullRemoteNames(t *testing.T) {
 		})
 	}
 }
+
+func TestInitContactsRemoteHostGroups(t *testing.T) {
+	cases := []struct {
+		command string
+		remote  bool
+	}{
+		{"(curl https://example.com)", true},
+		{"(git clone https://github.com/org/repo.git)", true},
+		{"{ curl https://example.com; }", true},
+		{"(ssh user@example.com id)", true},
+		{"(curl http://127.0.0.1:4000)", false},
+		{"{ curl http://localhost:4000; }", false},
+		{`echo "(curl https://example.com)"`, false},
+		{`echo \(curl https://example.com\)`, false},
+		{"echo x{ curl https://example.com; }", false},
+		{"echo { curl https://example.com", false},
+		{"echo $(echo hi)curl https://example.com", false},
+		{"echo `echo hi`curl https://example.com", false},
+		{"(curl https://example.com/$(echo hi))", true},
+		{"(curl http://localhost/$(echo hi))", false},
+		{"echo ok # (curl https://example.com)", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.command, func(t *testing.T) {
+			if got := initContactsRemoteHost(tc.command); got != tc.remote {
+				t.Fatalf("initContactsRemoteHost(%q) = %v, want %v", tc.command, got, tc.remote)
+			}
+		})
+	}
+}
+
+func TestInitContactsRemoteHostDoesNotExecute(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "marker")
+	if !initContactsRemoteHost("(curl https://example.com; touch " + path + ")") {
+		t.Fatal("remote command was not recognized")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("marker stat error = %v; expected file not to exist", err)
+	}
+}

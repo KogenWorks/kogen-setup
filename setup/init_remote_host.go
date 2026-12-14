@@ -174,7 +174,7 @@ func initScanRemoteSubstitutions(src string, paren, inSubstitution bool, remotes
 			}
 			// Arithmetic expansion is not a command, but may contain one.
 			remote = remote || deeper || (!strings.HasPrefix(rest, "((") && initPartsContactRemoteHost(initCommandParts(body), remotes))
-			out.WriteString("$()")
+			out.WriteString("$")
 			i += n + 2
 			wordStart = false
 			continue
@@ -182,7 +182,7 @@ func initScanRemoteSubstitutions(src string, paren, inSubstitution bool, remotes
 			if raw, n := initBackquoteBody(rest); n >= 0 {
 				body, _, deeper := initScanRemoteSubstitutions(raw, false, true, remotes)
 				remote = remote || deeper || initPartsContactRemoteHost(initCommandParts(body), remotes)
-				out.WriteString("$()")
+				out.WriteString("$")
 				i += n + 1
 				wordStart = false
 				continue
@@ -220,14 +220,13 @@ func initBackquoteBody(src string) (string, int) {
 	return "", -1
 }
 
-// initCommandParts splits command outside quotes on ; & | and newline into whitespace
-// separated words. Words keep their quotes, so a quoted word is never a literal command word.
 func initCommandParts(command string) [][]string {
 	var parts [][]string
 	var words []string
 	var word strings.Builder
 	var quote rune
 	escaped := false
+	comment := false
 	flushWord := func() {
 		if word.Len() > 0 {
 			words = append(words, word.String())
@@ -235,8 +234,13 @@ func initCommandParts(command string) [][]string {
 		}
 	}
 	flushPart := func() { flushWord(); parts = append(parts, words); words = nil }
-	for _, r := range command {
+	for i, r := range command {
 		switch {
+		case r == '\n' && comment:
+			comment = false
+			flushPart()
+		case comment:
+			word.WriteRune(r)
 		case escaped:
 			word.WriteRune(r)
 			escaped = false
@@ -251,7 +255,12 @@ func initCommandParts(command string) [][]string {
 		case r == '\'' || r == '"':
 			quote = r
 			word.WriteRune(r)
-		case r == ';' || r == '&' || r == '|' || r == '\n':
+		case r == '#' && word.Len() == 0:
+			comment = true
+			word.WriteRune(r)
+		case r == ';' || r == '&' || r == '|' || r == '\n' || r == '(' || r == ')':
+			flushPart()
+		case (r == '{' || r == '}') && len(words) == 0 && word.Len() == 0 && (i+1 == len(command) || strings.ContainsRune(" \t\n;|&()", rune(command[i+1]))):
 			flushPart()
 		case unicode.IsSpace(r):
 			flushWord()
