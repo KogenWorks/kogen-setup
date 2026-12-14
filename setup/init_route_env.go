@@ -22,7 +22,7 @@ func initRouteFromEnv(s *sys.Session, routes []initRoute) (initRoute, bool, erro
 	}
 	for _, route := range routes {
 		if route.name == name {
-			s.Progress("kogen: selected " + route.name + " for discovery and shape, build and review")
+			route.selected(s)
 			return route, true, nil
 		}
 	}

@@ -1424,8 +1424,7 @@ func TestInitAlreadyInitializedReportsUndetectedChecks(t *testing.T) {
 	parallel(t)
 	const goMod = "module example.com/fixture\n\ngo 1.22\n"
 	const format = "Note: detected check go-format (test -z \"$(gofmt -l .)\") is not in the configured checks"
-	const test = "Note: detected check go-test (go test ./...) is not in the configured checks"
-	const build = "Note: detected check go-build (go build -o /dev/null ./...) is not in the configured checks"
+	const test = "Note: detected check go-test (go test -vet=off ./...) is not in the configured checks"
 	checks := func(pairs ...string) string {
 		cfg := "version: 1\ncommands:\n  setup: []\n  checks:\n"
 		if len(pairs) == 0 {
@@ -1443,14 +1442,14 @@ func TestInitAlreadyInitializedReportsUndetectedChecks(t *testing.T) {
 		config string
 		want   []string
 	}{
-		{"vet only", "go.mod", goMod, checks("vet", "go vet ./..."), []string{format, test, build, initNextAcceptance}},
-		{"test under another name", "go.mod", goMod, checks("vet", "go vet ./...", "unit", "go test ./..."), []string{format, build, initNextAcceptance}},
-		{"extra spaces", "go.mod", goMod, checks("vet", "go vet ./...", "suite", "go   test    ./..."), []string{format, build, initNextAcceptance}},
-		{"same name, different command", "go.mod", goMod, checks("vet", "go vet ./...", "go-test", "GOFLAGS=-trimpath go test ./..."), []string{format, test, build, initNextAcceptance}},
+		{"vet only", "go.mod", goMod, checks("vet", "go vet ./..."), []string{format, test, initNextAcceptance}},
+		{"test under another name", "go.mod", goMod, checks("vet", "go vet ./...", "unit", "go test -vet=off ./..."), []string{format, initNextAcceptance}},
+		{"extra spaces", "go.mod", goMod, checks("vet", "go vet ./...", "suite", "go   test -vet=off    ./..."), []string{format, initNextAcceptance}},
+		{"same name, different command", "go.mod", goMod, checks("vet", "go vet ./...", "go-test", "GOFLAGS=-trimpath go test -vet=off ./..."), []string{format, test, initNextAcceptance}},
 		{"no checks, detected test", "package.json", "{\"name\": \"fixture\", \"scripts\": {\"test\": \"node test.js\"}}\n", checks(),
 			[]string{"Note: detected check test (npm run test) is not in the configured checks", initNextAcceptance, initNextChecks}},
 		{"covering every detected check", "go.mod", goMod,
-			checks("format", "test -z \"$(gofmt -l .)\"", "test", "go test ./...", "vet", "go vet ./...", "build", "go build -o /dev/null ./..."),
+			checks("format", "test -z \"$(gofmt -l .)\"", "test", "go test -vet=off ./...", "vet", "go vet ./..."),
 			[]string{initNextAcceptance}},
 	}
 	for _, c := range cases {
@@ -1484,8 +1483,7 @@ func TestInitAlreadyInitializedReportsConfigurationNotes(t *testing.T) {
 		"Note: check smoke (true) cannot fail: runs nothing",
 		"Note: check lint (npm test || true) cannot fail: masks its failure",
 		"Note: detected check go-format (test -z \"$(gofmt -l .)\") is not in the configured checks",
-		"Note: detected check go-test (go test ./...) is not in the configured checks",
-		"Note: detected check go-build (go build -o /dev/null ./...) is not in the configured checks",
+		"Note: detected check go-test (go test -vet=off ./...) is not in the configured checks",
 	}
 	out, _ := f.mustRun()
 	initWantLines(t, out, append(append([]string{"Kogen is already initialized in " + f.repo}, notes...), initNextAcceptance)...)

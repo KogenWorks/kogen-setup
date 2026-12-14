@@ -147,7 +147,7 @@ func TestRepositoryAndConfig(t *testing.T) {
 	goDetected := project.Detect(map[string]string{"go.mod": "module fixture"}, []string{"go.mod"})
 	if !reflect.DeepEqual(goDetected.Setup, []string{"go mod download"}) || !reflect.DeepEqual(goDetected.Checks, []project.Check{
 		{Name: "go-format", Run: `test -z "$(gofmt -l .)"`},
-		{Name: "go-test", Run: "go test ./..."}, {Name: "go-vet", Run: "go vet ./..."}, {Name: "go-build", Run: "go build -o /dev/null ./..."},
+		{Name: "go-vet", Run: "go vet ./..."}, {Name: "go-test", Run: "go test -vet=off ./..."},
 	}) {
 		t.Fatalf("go detection: %+v", goDetected)
 	}

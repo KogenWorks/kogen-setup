@@ -227,7 +227,7 @@ func TestInitNativeUsesExplicitHome(t *testing.T) {
 	}
 }
 
-func TestInitClaudeUsageLine(t *testing.T) {
+func TestInitExternalUsageLine(t *testing.T) {
 	parallel(t)
 	n := func(v int) *int { return &v }
 	round := func(in, cached, out int) executor.Usage {
@@ -244,7 +244,7 @@ func TestInitClaudeUsageLine(t *testing.T) {
 		"complete then none":  {[]executor.Usage{round(100, 40, 10), {}}, "usage=unknown"},
 		"nil cached":          {[]executor.Usage{{Input: n(100), Output: n(10)}}, "usage=unknown"},
 	} {
-		if got := initClaudeUsageLine(tc.rounds); got != tc.want {
+		if got := initExternalUsageLine(tc.rounds); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
 	}

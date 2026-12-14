@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 
 	"github.com/KogenAI/kogen-coordinator/project"
 	"github.com/KogenAI/kogen-executor/executor"
+	"github.com/KogenAI/kogen-executor/executor/antigravity"
 	"github.com/KogenAI/kogen-executor/executor/claudecode"
 	"github.com/KogenAI/kogen-loop/provider"
 	"github.com/KogenAI/kogen-loop/sys"
@@ -18,7 +20,21 @@ import (
 
 type initRoute struct{ name, model string }
 
+func (r initRoute) selected(s *sys.Session) {
+	s.Progress("kogen: selected " + r.name + " for discovery and shape, build and review")
+}
+
 func initSelectRoute(s *sys.Session, home string) (initRoute, error) {
+	// agy manages its own login. An installation alone must never select it
+	// or turn a single saved route into an interactive choice.
+	if s.Getenv("KOGEN_INIT_ROUTE") == project.ExecutorAntigravity {
+		if _, err := exec.LookPath("agy"); err != nil {
+			return initRoute{}, sys.Fail("provider", "selection_required", "KOGEN_INIT_ROUTE=antigravity requires agy on PATH", 4)
+		}
+		route := initRoute{project.ExecutorAntigravity, "gemini-4-neon"}
+		route.selected(s)
+		return route, nil
+	}
 	var routes []initRoute
 	for _, p := range provider.Catalog() {
 		if p.Name == "openai-compatible" {
@@ -67,7 +83,7 @@ func initSelectRoute(s *sys.Session, home string) (initRoute, error) {
 		}
 		routes = routes[n-1 : n]
 	}
-	s.Progress("kogen: selected " + routes[0].name + " for discovery and shape, build and review")
+	routes[0].selected(s)
 	return routes[0], nil
 }
 
@@ -101,9 +117,9 @@ func (r initRoute) models() map[string]project.Role {
 			}
 		}
 		role := project.Role{Provider: r.name, Model: r.model, Effort: effort}
-		if r.name == "claude-code" {
+		if r.name == project.ExecutorClaudeCode || r.name == project.ExecutorAntigravity {
 			role.Provider = ""
-			role.Executor = project.ExecutorClaudeCode
+			role.Executor = r.name
 		}
 		models[name] = role
 	}
@@ -128,12 +144,7 @@ func initRenderModels(route initRoute) string {
 	return b.String()
 }
 
-func initClaudeConverse(ctx context.Context, s *sys.Session, home string, role project.Role, input []any, vctx InitContext) (InitProposal, []executor.Usage, error) {
-	token, _ := provider.ClaudeCodeToken(home)
-	exe, err := os.Executable()
-	if err != nil {
-		return InitProposal{}, nil, err
-	}
+func initExternalConverse(ctx context.Context, s *sys.Session, home string, role project.Role, input []any, vctx InitContext) (InitProposal, []executor.Usage, error) {
 	dir, err := os.MkdirTemp("", "kogen-init-executor-")
 	if err != nil {
 		return InitProposal{}, nil, err
@@ -143,9 +154,25 @@ func initClaudeConverse(ctx context.Context, s *sys.Session, home string, role p
 	if err != nil {
 		return InitProposal{}, nil, err
 	}
-	a := claudecode.New(claudecode.Options{Home: home, Env: s.Env, Stderr: s.Stderr, Token: token, HookCommand: []string{exe, claudecode.HookSubcommand}})
+	var a executor.Executor
+	root := s.Cwd
+	switch role.Executor {
+	case project.ExecutorAntigravity:
+		// Discovery consumes only the committed inputs supplied in the brief.
+		root = dir
+		a = antigravity.NewReadOnly()
+	case project.ExecutorClaudeCode:
+		token, _ := provider.ClaudeCodeToken(home)
+		exe, err := os.Executable()
+		if err != nil {
+			return InitProposal{}, nil, err
+		}
+		a = claudecode.New(claudecode.Options{Home: home, Env: s.Env, Stderr: s.Stderr, Token: token, HookCommand: []string{exe, claudecode.HookSubcommand}})
+	default:
+		return InitProposal{}, nil, sys.Fail("provider", "selection_required", "unsupported discovery executor", 4)
+	}
 	body, _ := json.Marshal(input)
-	session, err := a.Start(ctx, executor.Task{Role: executor.RoleShape, Root: s.Cwd, Home: home, Dir: dir, Model: role.Model, Effort: role.Effort, Schema: schema, Brief: executor.Brief{Stable: InitInstructions(), Dynamic: string(body)}}, nil)
+	session, err := a.Start(ctx, executor.Task{Role: executor.RoleShape, Root: root, Home: home, Dir: dir, Model: role.Model, Effort: role.Effort, Schema: schema, Brief: executor.Brief{Stable: InitInstructions(), Dynamic: string(body)}}, nil)
 	if err != nil {
 		return InitProposal{}, nil, err
 	}
@@ -156,10 +183,13 @@ func initClaudeConverse(ctx context.Context, s *sys.Session, home string, role p
 	for attempt := 0; attempt < 2; attempt++ {
 		problems = nil
 		result, err := session.Round(ctx, executor.Input{Feedback: feedback})
-		if err != nil {
-			return InitProposal{}, nil, err
-		}
 		rounds = append(rounds, result.Usage)
+		if err != nil {
+			if role.Executor == project.ExecutorAntigravity {
+				return InitProposal{}, rounds, sys.Fail("provider", "executor_failed", "Antigravity discovery failed: "+err.Error(), 4)
+			}
+			return InitProposal{}, rounds, err
+		}
 		var args map[string]any
 		if json.Unmarshal(result.Structured, &args) == nil && args != nil {
 			var proposal InitProposal
@@ -175,10 +205,10 @@ func initClaudeConverse(ctx context.Context, s *sys.Session, home string, role p
 	return InitProposal{}, rounds, initInvalidError(problems)
 }
 
-// initClaudeUsageLine is the progress counters for the rounds that ran: their sum in the
+// initExternalUsageLine is the progress counters for the rounds that ran: their sum in the
 // provider.Usage.Line format, or usage=unknown when any round lacks Input, Cached or Output.
 // Claude Code reports no reasoning, so a nil Reasoning counts as 0.
-func initClaudeUsageLine(rounds []executor.Usage) string {
+func initExternalUsageLine(rounds []executor.Usage) string {
 	var sum provider.Usage
 	for _, u := range rounds {
 		if u.Input == nil || u.Cached == nil || u.Output == nil {

@@ -530,8 +530,8 @@ func initAsk(ctx context.Context, s *sys.Session, in InitInput, route initRoute,
 	var err error
 	if role.External() {
 		var rounds []executor.Usage
-		proposal, rounds, err = initClaudeConverse(ctx, s, home, role, input, ctxInfo)
-		usageLine = initClaudeUsageLine(rounds)
+		proposal, rounds, err = initExternalConverse(ctx, s, home, role, input, ctxInfo)
+		usageLine = initExternalUsageLine(rounds)
 	} else {
 		var usage provider.Usage
 		// The provider client reads credentials from the session HOME. Honor InitInput.Home
@@ -549,7 +549,7 @@ func initAsk(ctx context.Context, s *sys.Session, in InitInput, route initRoute,
 		usageLine = usage.Line()
 	}
 	if err != nil {
-		if e, ok := sys.AsError(err); !ok || e.Class != "provider" || e.Reason != "init_invalid" {
+		if e, ok := sys.AsError(err); !ok || e.Class != "provider" || (e.Reason != "init_invalid" && e.Reason != "executor_failed") {
 			return InitProposal{}, err
 		}
 	}
