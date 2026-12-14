@@ -1,0 +1,51 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_unset_variable.go": {
+        "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -105,6 +105,12 @@\n \t\t\t\t\tj += 2\n \t\t\t\t}\n \t\t\t\tif !functionMode {\n+\t\t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n+\t\t\t\t\t\tj++\n+\t\t\t\t\t}\n+\t\t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"--\" && (j+2 == len(command) || isSpace(command[j+2])) {\n+\t\t\t\t\t\tj += 2\n+\t\t\t\t\t}\n \t\t\t\t\tfor j < len(command) {\n \t\t\t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\t\t\tj++\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Marker recognized only after variable mode",
+      "scenario": "Plain unset clears the named variable after the marker",
+      "step": "Then setup-unset-end-of-options: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -100,6 +100,7 @@\n \t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\tj++\n \t\t\t\t}\n+\t\t\t\tfirstOperand := j\n \t\t\t\tfunctionMode := j+2 <= len(command) && command[j:j+2] == \"-f\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';')\n \t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"-v\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';') {\n \t\t\t\t\tj += 2\n@@ -108,7 +109,7 @@\n \t\t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\t\tj++\n \t\t\t\t\t}\n-\t\t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"--\" && (j+2 == len(command) || isSpace(command[j+2])) {\n+\t\t\t\t\tif j != firstOperand && j+2 <= len(command) && command[j:j+2] == \"--\" && (j+2 == len(command) || isSpace(command[j+2])) {\n \t\t\t\t\t\tj += 2\n \t\t\t\t\t}\n \t\t\t\t\tfor j < len(command) {\n"
+        }
+      }
+    },
+    {
+      "name": "Marker recognized only without an explicit mode",
+      "scenario": "Variable mode clears the named variable after the marker",
+      "step": "Then setup-unset-end-of-options: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -100,6 +100,7 @@\n \t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\tj++\n \t\t\t\t}\n+\t\t\t\tfirstOperand := j\n \t\t\t\tfunctionMode := j+2 <= len(command) && command[j:j+2] == \"-f\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';')\n \t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"-v\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';') {\n \t\t\t\t\tj += 2\n@@ -108,7 +109,7 @@\n \t\t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\t\tj++\n \t\t\t\t\t}\n-\t\t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"--\" && (j+2 == len(command) || isSpace(command[j+2])) {\n+\t\t\t\t\tif j == firstOperand && j+2 <= len(command) && command[j:j+2] == \"--\" && (j+2 == len(command) || isSpace(command[j+2])) {\n \t\t\t\t\t\tj += 2\n \t\t\t\t\t}\n \t\t\t\t\tfor j < len(command) {\n"
+        }
+      }
+    },
+    {
+      "name": "Only the first operand after the marker is cleared",
+      "scenario": "Variable mode clears multiple named variables after the marker",
+      "step": "Then setup-unset-end-of-options: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -108,7 +108,8 @@\n \t\t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\t\tj++\n \t\t\t\t\t}\n-\t\t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"--\" && (j+2 == len(command) || isSpace(command[j+2])) {\n+\t\t\t\t\tendOfOptions := j+2 <= len(command) && command[j:j+2] == \"--\" && (j+2 == len(command) || isSpace(command[j+2]))\n+\t\t\t\t\tif endOfOptions {\n \t\t\t\t\t\tj += 2\n \t\t\t\t\t}\n \t\t\t\t\tfor j < len(command) {\n@@ -120,6 +121,9 @@\n \t\t\t\t\t\t\tbreak\n \t\t\t\t\t\t}\n \t\t\t\t\t\tunsetAssignments = append(unsetAssignments, assignment{n, depth, brace})\n+\t\t\t\t\t\tif endOfOptions {\n+\t\t\t\t\t\t\tbreak\n+\t\t\t\t\t\t}\n \t\t\t\t\t\tj += len(n)\n \t\t\t\t\t}\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Function mode clears the variable after the marker",
+      "scenario": "Function mode preserves the variable after the marker",
+      "step": "Then setup-unset-end-of-options: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -103,6 +103,16 @@\n \t\t\t\tfunctionMode := j+2 <= len(command) && command[j:j+2] == \"-f\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';')\n \t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"-v\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';') {\n \t\t\t\t\tj += 2\n+\t\t\t\t}\n+\t\t\t\tif functionMode {\n+\t\t\t\t\tk := j + 2\n+\t\t\t\t\tfor k < len(command) && isSpace(command[k]) && command[k] != '\\n' {\n+\t\t\t\t\t\tk++\n+\t\t\t\t\t}\n+\t\t\t\t\tif k+2 <= len(command) && command[k:k+2] == \"--\" && (k+2 == len(command) || isSpace(command[k+2])) {\n+\t\t\t\t\t\tj = k\n+\t\t\t\t\t\tfunctionMode = false\n+\t\t\t\t\t}\n \t\t\t\t}\n \t\t\t\tif !functionMode {\n \t\t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n"
+        }
+      }
+    }
+  ]
+}

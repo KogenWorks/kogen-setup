@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "setup/unset_end_of_options_acceptance_test.go": "features/steps/setup-unset-end-of-options__driver/scan_test.go.txt"
+  }
+}

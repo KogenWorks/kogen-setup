@@ -105,6 +105,12 @@ func initUnsetVariables(command string, env []string) []string {
 					j += 2
 				}
 				if !functionMode {
+					for j < len(command) && isSpace(command[j]) && command[j] != '\n' {
+						j++
+					}
+					if j+2 <= len(command) && command[j:j+2] == "--" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';' || command[j+2] == '&' || command[j+2] == '|' || command[j+2] == ')' || command[j+2] == '<' || command[j+2] == '>') {
+						j += 2
+					}
 					for j < len(command) {
 						for j < len(command) && isSpace(command[j]) && command[j] != '\n' {
 							j++
