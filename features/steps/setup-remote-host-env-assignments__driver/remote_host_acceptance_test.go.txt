@@ -1,0 +1,28 @@
+package setup
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+func TestSetupRemoteHostEnvAssignmentsAcceptance(t *testing.T) {
+	var in struct {
+		Command string   `json:"command"`
+		Remotes []string `json:"remotes"`
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("ENV_ASSIGNMENTS_INPUT")), &in); err != nil {
+		t.Fatal(err)
+	}
+	remotes := map[string]bool{}
+	for _, name := range in.Remotes {
+		remotes[name] = true
+	}
+	out, err := json.Marshal(initContactsRemoteHostWithRemotes(in.Command, remotes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("ENV_ASSIGNMENTS_OUTPUT"), out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -32,7 +32,21 @@ func initSubstitutionContactsRemoteHost(command string) bool {
 
 func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool {
 	for _, words := range parts {
-		for len(words) > 0 && (words[0] == "sudo" || words[0] == "env" || words[0] == "command" || words[0] == "time") {
+		env := false
+		for len(words) > 0 {
+			word := words[0]
+			if env && strings.HasPrefix(word, "-") {
+				words = words[1:]
+				if (word == "-u" || word == "--unset") && len(words) > 0 {
+					words = words[1:]
+				}
+				continue
+			}
+			if word == "env" {
+				env = true
+			} else if word != "sudo" && word != "command" && word != "time" && !initAssignmentRE.MatchString(word) {
+				break
+			}
 			words = words[1:]
 		}
 		if len(words) == 0 {

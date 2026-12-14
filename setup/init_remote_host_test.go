@@ -13,6 +13,23 @@ func TestInitContactsRemoteHost(t *testing.T) {
 		command string
 		remote  bool
 	}{
+		{"GIT_TERMINAL_PROMPT=0 git fetch https://example.com/repo.git", true},
+		{"FOO=bar wget https://example.com/file", true},
+		{`A=1 B_2="a b" curl https://example.com/health`, true},
+		{"env FOO=1 curl https://example.com/health", true},
+		{"env -u FOO curl https://example.com/health", true},
+		{"env --unset FOO curl https://example.com/health", true},
+		{"env --unset=FOO curl https://example.com/health", true},
+		{"env -i -0 -u FOO BAR=2 curl https://example.com/health", true},
+		{"FOO=1 env BAR=2 command time wget https://example.com/file", true},
+		{"echo $(FOO=1 curl https://example.com/health)", true},
+		{"FOO=1 curl http://127.0.0.1:4000/health", false},
+		{"env -u FOO curl http://localhost:4000/health", false},
+		{"GIT_TERMINAL_PROMPT=0 git fetch ./local", false},
+		{"GIT_TERMINAL_PROMPT=0 git fetch origin", false},
+		{"1FOO=bar curl https://example.com/health", false},
+		{"'FOO=1' curl https://example.com/health", false},
+		{"FOO=1 BAR=2", false},
 		{"curl -fsS https://api.example.invalid/health", true},
 		{"curl -fsS \"https://api.example.invalid/health\"", true},
 		{"wget https://example.invalid/x -O x", true},
@@ -129,6 +146,8 @@ func TestInitValidatePullRemoteNames(t *testing.T) {
 		command  string
 		problems []string
 	}{
+		{"GIT_TERMINAL_PROMPT=0 git pull origin", []string{"check probe (GIT_TERMINAL_PROMPT=0 git pull origin) contacts a remote host; checks must not depend on the network"}},
+		{"GIT_TERMINAL_PROMPT=0 git pull ./origin", nil},
 		{"git fetch https://example.invalid/repo.git", []string{"check probe (git fetch https://example.invalid/repo.git) contacts a remote host; checks must not depend on the network"}},
 		{"git clone https://example.invalid/repo.git copy", []string{"check probe (git clone https://example.invalid/repo.git copy) contacts a remote host; checks must not depend on the network"}},
 		{"git push https://example.invalid/repo.git", []string{"check probe (git push https://example.invalid/repo.git) publishes or deploys"}},
