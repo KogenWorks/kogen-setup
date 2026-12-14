@@ -1,0 +1,70 @@
+package setup
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/KogenAI/kogen-coordinator/git"
+)
+
+func TestSpecDriverSubshellGroupAcceptance(t *testing.T) {
+	var fixtures []struct {
+		Source  string
+		Command string
+		Driver  string
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&fixtures); err != nil {
+		t.Fatal(err)
+	}
+	results := make([][]string, 0, len(fixtures))
+	for _, fixture := range fixtures {
+		root := t.TempDir()
+		write := func(name, text string) {
+			t.Helper()
+			file := filepath.Join(root, name)
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("spec/model.qnt", "module replay {}\n")
+		write(fixture.Driver, "")
+		switch fixture.Source {
+		case "npm":
+			manifest, err := json.Marshal(map[string]map[string]string{"scripts": {"replay": fixture.Command}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			write("package.json", string(manifest))
+		case "make":
+			write("Makefile", "replay:\n\t"+fixture.Command+"\n")
+		default:
+			t.Fatalf("got fixture source %q, want npm or make", fixture.Source)
+		}
+		initTestRun(t, root, "git", "init", "-q")
+		initTestRun(t, root, "git", "add", ".")
+		initTestRun(t, root, "git", "-c", "user.name=Replay Fixture", "-c", "user.email=replay@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "spec")
+		env := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		repo, err := git.Open(root, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := repo.Head()
+		tracked, manifests, err := initTrackedManifests(repo, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := initDiscoverSpec(repo, head, tracked, manifests)
+		results = append(results, append([]string{}, spec.replay...))
+	}
+	data, err := json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("replay-results: %s\n", data)
+}

@@ -172,6 +172,27 @@ func TestInitRunsDriver(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range []struct {
+		command string
+		driver  string
+		want    bool
+	}{
+		{"(cd . && node spec/replay.js)", "spec/replay.js", true},
+		{"(sh spec/replay.sh)", "spec/replay.sh", true},
+		{"(sh spec/replay.sh)>replay.log", "spec/replay.sh", true},
+		{"node 'spec/replay(alt).js'", "spec/replay(alt).js", true},
+		{`node "spec/replay(alt).js"`, "spec/replay(alt).js", true},
+		{"node 'spec/replay.js(extra)'", "spec/replay.js", false},
+		{`node "spec/replay.js(extra)"`, "spec/replay.js", false},
+		{"echo ready # (node spec/replay.js)", "spec/replay.js", false},
+		{`sh spec/replay\(alt\).sh`, "spec/replay(alt).sh", true},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			if got := initRunsDriver(tc.command, []string{tc.driver}); got != tc.want {
+				t.Fatalf("initRunsDriver(%q, %q) = %v, want %v", tc.command, tc.driver, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestInitSpecDiscoveryFindsAssetsAndDeclaredReplayCommands(t *testing.T) {

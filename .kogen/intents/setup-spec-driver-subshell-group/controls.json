@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_spec.go": {
+        "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -277,7 +277,7 @@\n \t\t\t}\n \t\tcase ' ', '\\t', '\\r':\n \t\t\tflush()\n-\t\tcase ';', '&', '|', '\\n':\n+\t\tcase ';', '&', '|', '\\n', '(', ')':\n \t\t\tflush()\n \t\t\tif runs() {\n \t\t\t\treturn true\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Opening parenthesis is not a boundary",
+      "scenario": "Discover grouped replay without splitting literal parentheses",
+      "step": "Then setup-spec-driver-subshell-group: discovery reports exactly the expected replay commands for every fixture",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -277,7 +277,7 @@\n \t\t\t}\n \t\tcase ' ', '\\t', '\\r':\n \t\t\tflush()\n-\t\tcase ';', '&', '|', '\\n', '(', ')':\n+\t\tcase ';', '&', '|', '\\n', ')':\n \t\t\tflush()\n \t\t\tif runs() {\n \t\t\t\treturn true\n"
+        }
+      }
+    },
+    {
+      "name": "Closing parenthesis is not a boundary",
+      "scenario": "Discover grouped replay without splitting literal parentheses",
+      "step": "Then setup-spec-driver-subshell-group: discovery reports exactly the expected replay commands for every fixture",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -277,7 +277,7 @@\n \t\t\t}\n \t\tcase ' ', '\\t', '\\r':\n \t\t\tflush()\n-\t\tcase ';', '&', '|', '\\n', '(', ')':\n+\t\tcase ';', '&', '|', '\\n', '(':\n \t\t\tflush()\n \t\t\tif runs() {\n \t\t\t\treturn true\n"
+        }
+      }
+    },
+    {
+      "name": "Closing parenthesis is discarded without flushing",
+      "scenario": "Discover grouped replay without splitting literal parentheses",
+      "step": "Then setup-spec-driver-subshell-group: discovery reports exactly the expected replay commands for every fixture",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -277,7 +277,8 @@\n \t\t\t}\n \t\tcase ' ', '\\t', '\\r':\n \t\t\tflush()\n-\t\tcase ';', '&', '|', '\\n', '(', ')':\n+\t\tcase ')':\n+\t\tcase ';', '&', '|', '\\n', '(':\n \t\t\tflush()\n \t\t\tif runs() {\n \t\t\t\treturn true\n"
+        }
+      }
+    },
+    {
+      "name": "Single-quoted parentheses split words",
+      "scenario": "Discover grouped replay without splitting literal parentheses",
+      "step": "Then setup-spec-driver-subshell-group: discovery reports exactly the expected replay commands for every fixture",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -250,7 +250,7 @@\n \t\t\t\tcontinue\n \t\t\t}\n \t\t}\n-\t\tif quote != 0 {\n+\t\tif quote != 0 && !(quote == 39 && (c == '(' || c == ')')) {\n \t\t\tif c == quote {\n \t\t\t\tquote = 0\n \t\t\t} else {\n"
+        }
+      }
+    },
+    {
+      "name": "Double-quoted parentheses split words",
+      "scenario": "Discover grouped replay without splitting literal parentheses",
+      "step": "Then setup-spec-driver-subshell-group: discovery reports exactly the expected replay commands for every fixture",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -250,7 +250,7 @@\n \t\t\t\tcontinue\n \t\t\t}\n \t\t}\n-\t\tif quote != 0 {\n+\t\tif quote != 0 && !(quote == 34 && (c == '(' || c == ')')) {\n \t\t\tif c == quote {\n \t\t\t\tquote = 0\n \t\t\t} else {\n"
+        }
+      }
+    },
+    {
+      "name": "Parentheses become active inside a comment",
+      "scenario": "Discover grouped replay without splitting literal parentheses",
+      "step": "Then setup-spec-driver-subshell-group: discovery reports exactly the expected replay commands for every fixture",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -264,8 +264,11 @@\n \t\t\tstarted = true\n \t\tcase '#':\n \t\t\tif !started {\n-\t\t\t\tfor i < len(text) && text[i] != '\\n' {\n+\t\t\t\tfor i < len(text) && text[i] != '\\n' && text[i] != '(' {\n \t\t\t\t\ti++\n+\t\t\t\t}\n+\t\t\t\tif i < len(text) && text[i] == '(' {\n+\t\t\t\t\ti--\n \t\t\t\t}\n \t\t\t\tflush()\n \t\t\t\tif runs() {\n"
+        }
+      }
+    },
+    {
+      "name": "Escaped parentheses split words",
+      "scenario": "Discover grouped replay without splitting literal parentheses",
+      "step": "Then setup-spec-driver-subshell-group: discovery reports exactly the expected replay commands for every fixture",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -241,6 +241,9 @@\n \t\tc := text[i]\n \t\tif c == '\\\\' && quote != '\\'' && i+1 < len(text) {\n \t\t\tnext := text[i+1]\n+\t\t\tif quote == 0 && (next == '(' || next == ')') {\n+\t\t\t\tcontinue\n+\t\t\t}\n \t\t\tif quote == 0 || strings.ContainsRune(\"$`\\\\\\\"\\n\", rune(next)) {\n \t\t\t\ti++\n \t\t\t\tif next != '\\n' {\n"
+        }
+      }
+    }
+  ]
+}

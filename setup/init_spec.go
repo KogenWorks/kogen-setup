@@ -277,7 +277,7 @@ func initRunsDriver(text string, drivers []string) bool {
 			}
 		case ' ', '\t', '\r':
 			flush()
-		case ';', '&', '|', '\n':
+		case ';', '&', '|', '\n', '(', ')':
 			flush()
 			if runs() {
 				return true

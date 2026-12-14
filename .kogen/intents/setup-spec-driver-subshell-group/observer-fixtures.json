@@ -1,0 +1,12 @@
+{
+  "good": [
+    {"source":"npm","command":"node spec/replay.js","driver":"spec/replay.js","replay":"npm run replay"},
+    {"source":"make","command":"node \"spec/replay(alt).js\"","driver":"spec/replay(alt).js","replay":"make replay"},
+    {"source":"npm","command":"echo ready # (node spec/replay.js)","driver":"spec/replay.js","replay":"none"}
+  ],
+  "bad": [
+    {"source":"npm","command":"node spec/replay.js","driver":"spec/replay.js","replay":"npm run replay"},
+    {"source":"make","command":"node \"spec/replay(alt).js\"","driver":"spec/replay(alt).js","replay":"make replay"},
+    {"source":"npm","command":"node spec/replay.js # (node spec/replay.js)","driver":"spec/replay.js","replay":"none"}
+  ]
+}
