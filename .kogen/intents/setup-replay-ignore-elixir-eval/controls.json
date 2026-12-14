@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_spec.go": {
+        "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -226,6 +226,9 @@\n \t\t\t\tif flag == \"--check\" || flag == \"-c\" || flag == \"-n\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n+\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n+\t\t\t\t\treturn false\n+\t\t\t\t}\n \t\t\t\tif (base == \"python\" || base == \"python3\") && flag == \"-m\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Keep accepting Mix eval options",
+      "scenario": "Distinguish Elixir eval options from tracked script execution",
+      "step": "Then setup-replay-ignore-elixir-eval: the replay recognizer returns the listed results:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -226,7 +226,7 @@\n \t\t\t\tif flag == \"--check\" || flag == \"-c\" || flag == \"-n\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n-\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n+\t\t\t\tif base == \"elixir\" && path.Base(words[0]) != \"mix\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n \t\t\t\t\treturn false\n \t\t\t\t}\n \t\t\t\tif (base == \"python\" || base == \"python3\") && flag == \"-m\" {\n"
+        }
+      }
+    },
+    {
+      "name": "Keep accepting direct Elixir eval options",
+      "scenario": "Distinguish Elixir eval options from tracked script execution",
+      "step": "Then setup-replay-ignore-elixir-eval: the replay recognizer returns the listed results:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -226,7 +226,7 @@\n \t\t\t\tif flag == \"--check\" || flag == \"-c\" || flag == \"-n\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n-\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n+\t\t\t\tif base == \"elixir\" && path.Base(words[0]) == \"mix\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n \t\t\t\t\treturn false\n \t\t\t\t}\n \t\t\t\tif (base == \"python\" || base == \"python3\") && flag == \"-m\" {\n"
+        }
+      }
+    },
+    {
+      "name": "Miss short eval",
+      "scenario": "Distinguish Elixir eval options from tracked script execution",
+      "step": "Then setup-replay-ignore-elixir-eval: the replay recognizer returns the listed results:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -226,7 +226,7 @@\n \t\t\t\tif flag == \"--check\" || flag == \"-c\" || flag == \"-n\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n-\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n+\t\t\t\tif base == \"elixir\" && (flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n \t\t\t\t\treturn false\n \t\t\t\t}\n \t\t\t\tif (base == \"python\" || base == \"python3\") && flag == \"-m\" {\n"
+        }
+      }
+    },
+    {
+      "name": "Miss standalone long eval",
+      "scenario": "Distinguish Elixir eval options from tracked script execution",
+      "step": "Then setup-replay-ignore-elixir-eval: the replay recognizer returns the listed results:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -226,7 +226,7 @@\n \t\t\t\tif flag == \"--check\" || flag == \"-c\" || flag == \"-n\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n-\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n+\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || strings.HasPrefix(flag, \"--eval=\")) {\n \t\t\t\t\treturn false\n \t\t\t\t}\n \t\t\t\tif (base == \"python\" || base == \"python3\") && flag == \"-m\" {\n"
+        }
+      }
+    },
+    {
+      "name": "Miss attached eval values",
+      "scenario": "Distinguish Elixir eval options from tracked script execution",
+      "step": "Then setup-replay-ignore-elixir-eval: the replay recognizer returns the listed results:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -226,7 +226,7 @@\n \t\t\t\tif flag == \"--check\" || flag == \"-c\" || flag == \"-n\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n-\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n+\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\") {\n \t\t\t\t\treturn false\n \t\t\t\t}\n \t\t\t\tif (base == \"python\" || base == \"python3\") && flag == \"-m\" {\n"
+        }
+      }
+    },
+    {
+      "name": "Miss eval after a prior Mix option",
+      "scenario": "Distinguish Elixir eval options from tracked script execution",
+      "step": "Then setup-replay-ignore-elixir-eval: the replay recognizer returns the listed results:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -226,7 +226,7 @@\n \t\t\t\tif flag == \"--check\" || flag == \"-c\" || flag == \"-n\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n-\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n+\t\t\t\tif base == \"elixir\" && (path.Base(words[0]) != \"mix\" || i == 2) && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n \t\t\t\t\treturn false\n \t\t\t\t}\n \t\t\t\tif (base == \"python\" || base == \"python3\") && flag == \"-m\" {\n"
+        }
+      }
+    },
+    {
+      "name": "Reject valid script after no-halt",
+      "scenario": "Distinguish Elixir eval options from tracked script execution",
+      "step": "Then setup-replay-ignore-elixir-eval: the replay recognizer returns the listed results:",
+      "files": {
+        "setup/init_spec.go": {
+          "patch": "--- a/setup/init_spec.go\n+++ b/setup/init_spec.go\n@@ -226,7 +226,7 @@\n \t\t\t\tif flag == \"--check\" || flag == \"-c\" || flag == \"-n\" {\n \t\t\t\t\treturn false\n \t\t\t\t}\n-\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\")) {\n+\t\t\t\tif base == \"elixir\" && (flag == \"-e\" || flag == \"--eval\" || strings.HasPrefix(flag, \"--eval=\") || flag == \"--no-halt\") {\n \t\t\t\t\treturn false\n \t\t\t\t}\n \t\t\t\tif (base == \"python\" || base == \"python3\") && flag == \"-m\" {\n"
+        }
+      }
+    }
+  ]
+}

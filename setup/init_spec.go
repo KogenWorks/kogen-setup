@@ -229,6 +229,9 @@ func initRunsDriver(text string, drivers []string) bool {
 				if (base == "python" || base == "python3") && flag == "-m" {
 					return false
 				}
+				if base == "elixir" && (flag == "-e" || flag == "--eval" || strings.HasPrefix(flag, "--eval=")) {
+					return false
+				}
 				if base == "node" || base == "nodejs" {
 					name, _, _ := strings.Cut(flag, "=")
 					if name == "-e" || name == "--eval" || name == "-p" || name == "--print" || name == "-pe" {
