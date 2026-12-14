@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_remote_host.go": {
+        "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -30,11 +30,45 @@\n \treturn nested\n }\n \n+func initRemoteWrappedCommand(wrapper string, words []string) []string {\n+\tfor len(words) > 0 {\n+\t\tif words[0] == \"--\" {\n+\t\t\treturn words[1:]\n+\t\t}\n+\t\tif wrapper != \"sudo\" {\n+\t\t\tif words[0] != \"-p\" {\n+\t\t\t\tbreak\n+\t\t\t}\n+\t\t\twords = words[1:]\n+\t\t\tcontinue\n+\t\t}\n+\t\tswitch words[0] {\n+\t\tcase \"-u\", \"-g\", \"-C\", \"-h\":\n+\t\t\tif len(words) < 2 {\n+\t\t\t\treturn nil\n+\t\t\t}\n+\t\t\twords = words[2:]\n+\t\tcase \"-E\", \"-H\", \"-n\":\n+\t\t\twords = words[1:]\n+\t\tdefault:\n+\t\t\treturn words\n+\t\t}\n+\t}\n+\treturn words\n+}\n+\n func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool {\n \tfor _, words := range parts {\n \t\tenv := false\n+\t\tsudoOptions := false\n \t\tfor len(words) > 0 {\n \t\t\tword := words[0]\n+\t\t\tif word == \"sudo\" || word == \"command\" || word == \"time\" {\n+\t\t\t\trest := initRemoteWrappedCommand(word, words[1:])\n+\t\t\t\tsudoOptions = sudoOptions || (word == \"sudo\" && len(rest) < len(words)-1)\n+\t\t\t\twords = rest\n+\t\t\t\tcontinue\n+\t\t\t}\n \t\t\tif env && strings.HasPrefix(word, \"-\") {\n \t\t\t\twords = words[1:]\n \t\t\t\tif (word == \"-u\" || word == \"--unset\") && len(words) > 0 {\n@@ -44,7 +78,7 @@\n \t\t\t}\n \t\t\tif word == \"env\" {\n \t\t\t\tenv = true\n-\t\t\t} else if word != \"sudo\" && word != \"command\" && word != \"time\" && !initAssignmentRE.MatchString(word) {\n+\t\t\t} else if !initAssignmentRE.MatchString(word) {\n \t\t\t\tbreak\n \t\t\t}\n \t\t\twords = words[1:]\n@@ -77,7 +111,7 @@\n \t\t\t\t}\n \t\t\t\tif action == \"fetch\" || action == \"pull\" || action == \"clone\" {\n \t\t\t\t\tsource := initGitRepository(action, args[i:])\n-\t\t\t\t\tif initRemoteGitSource(source) || (action == \"pull\" && !strings.HasPrefix(source, \"./\") && !strings.HasPrefix(source, \"../\") && !strings.HasPrefix(source, \"/\") && !initDynamic(source) && remotes[source]) {\n+\t\t\t\t\tif initRemoteGitSource(source) || (sudoOptions && action == \"fetch\" && source == \"origin\") || (action == \"pull\" && !strings.HasPrefix(source, \"./\") && !strings.HasPrefix(source, \"../\") && !strings.HasPrefix(source, \"/\") && !initDynamic(source) && remotes[source]) {\n \t\t\t\t\t\treturn true\n \t\t\t\t\t}\n \t\t\t\t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "leave sudo option values in the command words",
+      "scenario": "Sudo run-as user wraps a remote URL",
+      "step": "Then setup-remote-host-prefix-options: remote host detection returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -47,7 +47,7 @@\n \t\t\tif len(words) < 2 {\n \t\t\t\treturn nil\n \t\t\t}\n-\t\t\twords = words[2:]\n+\t\t\twords = words[1:]\n \t\tcase \"-E\", \"-H\", \"-n\":\n \t\t\twords = words[1:]\n \t\tdefault:\n"
+        }
+      }
+    },
+    {
+      "name": "stop at a sudo boolean flag",
+      "scenario": "Sudo combines value-taking options and switches",
+      "step": "Then setup-remote-host-prefix-options: remote host detection returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -48,7 +48,7 @@\n \t\t\t\treturn nil\n \t\t\t}\n \t\t\twords = words[2:]\n-\t\tcase \"-E\", \"-H\", \"-n\":\n+\t\tcase \"-E\", \"-H\":\n \t\t\twords = words[1:]\n \t\tdefault:\n \t\t\treturn words\n"
+        }
+      }
+    },
+    {
+      "name": "retain the old result for sudo fetch origin",
+      "scenario": "Sudo preserve environment wraps a named fetch",
+      "step": "Then setup-remote-host-prefix-options: remote host detection returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -111,7 +111,7 @@\n \t\t\t\t}\n \t\t\t\tif action == \"fetch\" || action == \"pull\" || action == \"clone\" {\n \t\t\t\t\tsource := initGitRepository(action, args[i:])\n-\t\t\t\t\tif initRemoteGitSource(source) || (sudoOptions && action == \"fetch\" && source == \"origin\") || (action == \"pull\" && !strings.HasPrefix(source, \"./\") && !strings.HasPrefix(source, \"../\") && !strings.HasPrefix(source, \"/\") && !initDynamic(source) && remotes[source]) {\n+\t\t\t\t\tif initRemoteGitSource(source) || (sudoOptions && action == \"fetch\" && source == \"upstream\") || (action == \"pull\" && !strings.HasPrefix(source, \"./\") && !strings.HasPrefix(source, \"../\") && !strings.HasPrefix(source, \"/\") && !initDynamic(source) && remotes[source]) {\n \t\t\t\t\t\treturn true\n \t\t\t\t\t}\n \t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "skip portable-output flags for time but not command",
+      "scenario": "Command with default path wraps a remote URL",
+      "step": "Then setup-remote-host-prefix-options: remote host detection returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -36,7 +36,7 @@\n \t\t\treturn words[1:]\n \t\t}\n \t\tif wrapper != \"sudo\" {\n-\t\t\tif words[0] != \"-p\" {\n+\t\t\tif wrapper == \"command\" || words[0] != \"-p\" {\n \t\t\t\tbreak\n \t\t\t}\n \t\t\twords = words[1:]\n"
+        }
+      }
+    },
+    {
+      "name": "skip portable-output flags for command but not time",
+      "scenario": "Time portable output wraps a remote URL",
+      "step": "Then setup-remote-host-prefix-options: remote host detection returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -36,7 +36,7 @@\n \t\t\treturn words[1:]\n \t\t}\n \t\tif wrapper != \"sudo\" {\n-\t\t\tif words[0] != \"-p\" {\n+\t\t\tif wrapper == \"time\" || words[0] != \"-p\" {\n \t\t\t\tbreak\n \t\t\t}\n \t\t\twords = words[1:]\n"
+        }
+      }
+    },
+    {
+      "name": "stop at the end-of-options marker",
+      "scenario": "All three wrappers accept end-of-options markers",
+      "step": "Then setup-remote-host-prefix-options: remote host detection returns true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -32,7 +32,7 @@\n \n func initRemoteWrappedCommand(wrapper string, words []string) []string {\n \tfor len(words) > 0 {\n-\t\tif words[0] == \"--\" {\n+\t\tif words[0] == \"--\" && wrapper != \"time\" {\n \t\t\treturn words[1:]\n \t\t}\n \t\tif wrapper != \"sudo\" {\n"
+        }
+      }
+    },
+    {
+      "name": "allow a recognized wrapper option to turn loopback URLs remote",
+      "scenario": "Sudo run-as user wraps loopback",
+      "step": "Then setup-remote-host-prefix-options: remote host detection returns false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -92,7 +92,7 @@\n \t\t}\n \t\tswitch words[0] {\n \t\tcase \"curl\", \"wget\":\n-\t\t\tif initAnyRemoteURL(args) {\n+\t\t\tif (sudoOptions && len(args) > 0 && initURLSchemeRE.MatchString(args[0])) || initAnyRemoteURL(args) {\n \t\t\t\treturn true\n \t\t\t}\n \t\tcase \"git\":\n"
+        }
+      }
+    }
+  ]
+}

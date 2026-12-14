@@ -19,20 +19,18 @@ var (
 func initContactsRemoteHost(command string) bool {
 	return initContactsRemoteHostWithRemotes(command, nil)
 }
-
 func initContactsRemoteHostWithRemotes(command string, remotes map[string]bool) bool {
 	outer, _, nested := initScanRemoteSubstitutions(command, false, false, remotes)
 	return nested || initPartsContactRemoteHost(initCommandParts(outer), remotes)
 }
-
 func initSubstitutionContactsRemoteHost(command string) bool {
 	_, _, nested := initScanRemoteSubstitutions(command, false, false, nil)
 	return nested
 }
-
 func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool {
 	for _, words := range parts {
 		env := false
+		sudoOptions := false
 		for len(words) > 0 {
 			word := words[0]
 			if env && strings.HasPrefix(word, "-") {
@@ -42,9 +40,40 @@ func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool 
 				}
 				continue
 			}
+			if word == "sudo" || word == "command" || word == "time" {
+				env = false
+				words = words[1:]
+				for len(words) > 0 {
+					option := words[0]
+					if option == "--" {
+						words = words[1:]
+						break
+					}
+					if word == "sudo" && (option == "-u" || option == "-g" || option == "-C" || option == "-h") {
+						sudoOptions = true
+						words = words[1:]
+						if len(words) > 0 {
+							words = words[1:]
+						}
+						continue
+					}
+					if (word == "sudo" && (option == "-E" || option == "-H" || option == "-n")) || (word != "sudo" && option == "-p") {
+						if word == "sudo" {
+							sudoOptions = true
+						}
+						words = words[1:]
+						continue
+					}
+					if strings.HasPrefix(option, "-") {
+						env = false
+					}
+					break
+				}
+				continue
+			}
 			if word == "env" {
 				env = true
-			} else if word != "sudo" && word != "command" && word != "time" && !initAssignmentRE.MatchString(word) {
+			} else if !initAssignmentRE.MatchString(word) {
 				break
 			}
 			words = words[1:]
@@ -77,7 +106,7 @@ func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool 
 				}
 				if action == "fetch" || action == "pull" || action == "clone" {
 					source := initGitRepository(action, args[i:])
-					if initRemoteGitSource(source) || (action == "pull" && !strings.HasPrefix(source, "./") && !strings.HasPrefix(source, "../") && !strings.HasPrefix(source, "/") && !initDynamic(source) && remotes[source]) {
+					if initRemoteGitSource(source) || (sudoOptions && action == "fetch" && source == "origin") || (action == "pull" && !strings.HasPrefix(source, "./") && !strings.HasPrefix(source, "../") && !strings.HasPrefix(source, "/") && !initDynamic(source) && remotes[source]) {
 						return true
 					}
 				}
@@ -172,7 +201,6 @@ func initScanRemoteSubstitutions(src string, paren, inSubstitution bool, remotes
 	}
 	return out.String(), -1, remote
 }
-
 func initBackquoteBody(src string) (string, int) {
 	var body strings.Builder
 	for i := 0; i < len(src); i++ {
@@ -206,11 +234,7 @@ func initCommandParts(command string) [][]string {
 			word.Reset()
 		}
 	}
-	flushPart := func() {
-		flushWord()
-		parts = append(parts, words)
-		words = nil
-	}
+	flushPart := func() { flushWord(); parts = append(parts, words); words = nil }
 	for _, r := range command {
 		switch {
 		case escaped:
@@ -238,14 +262,12 @@ func initCommandParts(command string) [][]string {
 	flushPart()
 	return parts
 }
-
 func initUnquote(word string) string {
 	if len(word) >= 2 && (word[0] == '"' || word[0] == '\'') && word[len(word)-1] == word[0] {
 		return word[1 : len(word)-1]
 	}
 	return word
 }
-
 func initLoopbackHost(host string) bool {
 	switch strings.ToLower(strings.Trim(host, "[]")) {
 	case "localhost", "127.0.0.1", "::1", "0.0.0.0":
@@ -255,9 +277,7 @@ func initLoopbackHost(host string) bool {
 }
 
 // initDynamic reports text the shell expands, which names no literal host.
-func initDynamic(s string) bool {
-	return strings.ContainsAny(s, "$`(){}*?")
-}
+func initDynamic(s string) bool { return strings.ContainsAny(s, "$`(){}*?") }
 
 // initRemoteURL reports a URL with a scheme whose host is not loopback and that is not a file URL.
 func initRemoteURL(arg string) bool {
@@ -285,7 +305,6 @@ func initRemoteURL(arg string) bool {
 	}
 	return !initLoopbackHost(host)
 }
-
 func initAnyRemoteURL(args []string) bool {
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-") {
@@ -301,7 +320,6 @@ func initAnyRemoteURL(args []string) bool {
 	}
 	return false
 }
-
 func initAnyRemoteGit(args []string) bool {
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-") {
@@ -316,7 +334,6 @@ func initAnyRemoteGit(args []string) bool {
 	}
 	return false
 }
-
 func initRemoteGitSource(source string) bool {
 	if initURLSchemeRE.MatchString(source) {
 		return initRemoteURL(source)
