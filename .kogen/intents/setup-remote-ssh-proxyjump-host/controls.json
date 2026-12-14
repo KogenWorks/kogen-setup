@@ -1,0 +1,84 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_remote_host.go": {
+        "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -401,7 +401,21 @@\n func initRemotePositional(command string, args []string) bool {\n \tfor i := 0; i < len(args); i++ {\n \t\targ := args[i]\n-\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n+\t\tif command == \"ssh\" && strings.HasPrefix(arg, \"-J\") {\n+\t\t\tjump := arg[2:]\n+\t\t\tif arg == \"-J\" {\n+\t\t\t\ti++\n+\t\t\t\tif i >= len(args) {\n+\t\t\t\t\tbreak\n+\t\t\t\t}\n+\t\t\t\tjump = args[i]\n+\t\t\t}\n+\t\t\tif initRemoteSSHJump(jump) {\n+\t\t\t\treturn true\n+\t\t\t}\n+\t\t\tcontinue\n+\t\t}\n+\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n \t\t\tcontinue\n \t\t}\n@@ -418,3 +432,25 @@\n \t}\n \treturn false\n }\n+\n+func initRemoteSSHJump(jump string) bool {\n+\tif strings.EqualFold(jump, \"none\") {\n+\t\treturn false\n+\t}\n+\tfor _, host := range strings.Split(jump, \",\") {\n+\t\tif i := strings.LastIndex(host, \"@\"); i >= 0 {\n+\t\t\thost = host[i+1:]\n+\t\t}\n+\t\tif strings.HasPrefix(host, \"[\") {\n+\t\t\tif i := strings.IndexByte(host, ']'); i >= 0 {\n+\t\t\t\thost = host[:i+1]\n+\t\t\t}\n+\t\t} else if strings.Count(host, \":\") == 1 {\n+\t\t\thost, _, _ = strings.Cut(host, \":\")\n+\t\t}\n+\t\tif host != \"\" && !strings.Contains(host, \"/\") && !initDynamic(host) && !initLoopbackHost(host) {\n+\t\t\treturn true\n+\t\t}\n+\t}\n+\treturn false\n+}\n"
+      },
+      "setup/init_remote_host_test.go": {
+        "patch": "--- a/setup/init_remote_host_test.go\n+++ b/setup/init_remote_host_test.go\n@@ -24,7 +24,14 @@\n \t\t{\"ssh -p 2222 example.com\", true},\n \t\t{\"ssh -p port localhost\", false},\n \t\t{\"ssh -J localhost example.com\", true},\n-\t\t{\"ssh -J jump.example.com localhost\", false},\n+\t\t{\"ssh -J jump.example.com 127.0.0.1 true\", true},\n+\t\t{\"ssh -J 127.0.0.1,jump.example.com 127.0.0.1 true\", true},\n+\t\t{\"ssh -J user@jump.example.com:2222 127.0.0.1 true\", true},\n+\t\t{\"ssh -Jjump.example.com 127.0.0.1 true\", true},\n+\t\t{\"ssh -J 127.0.0.1 localhost true\", false},\n+\t\t{\"ssh -J 127.0.0.1,user@localhost:2222 localhost true\", false},\n+\t\t{\"ssh -J127.0.0.1 localhost true\", false},\n+\t\t{\"ssh -J jump.example.com localhost\", true},\n \t\t{\"ssh -b 127.0.0.1 example.com\", true},\n \t\t{\"ssh -b 192.0.2.1 localhost\", false},\n \t\t{\"ssh -c aes128-ctr example.com\", true},\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Skip separate jump operands",
+      "scenario": "Remote jump with a loopback destination",
+      "step": "Then setup-remote-ssh-proxyjump-host: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -408,7 +408,7 @@\n \t\t\t\tif i >= len(args) {\n \t\t\t\t\tbreak\n \t\t\t\t}\n-\t\t\t\tjump = args[i]\n+\t\t\t\tjump = \"\"\n \t\t\t}\n \t\t\tif initRemoteSSHJump(jump) {\n \t\t\t\treturn true\n"
+        }
+      }
+    },
+    {
+      "name": "Inspect only the first hop",
+      "scenario": "Remote hop after a loopback hop",
+      "step": "Then setup-remote-ssh-proxyjump-host: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -437,7 +437,7 @@\n \tif strings.EqualFold(jump, \"none\") {\n \t\treturn false\n \t}\n-\tfor _, host := range strings.Split(jump, \",\") {\n+\tfor _, host := range strings.Split(jump, \",\")[:1] {\n \t\tif i := strings.LastIndex(host, \"@\"); i >= 0 {\n \t\t\thost = host[i+1:]\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Treat login and port as part of the jump hostname",
+      "scenario": "Loopback chain with login and port",
+      "step": "Then setup-remote-ssh-proxyjump-host: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -438,16 +438,6 @@\n \t\treturn false\n \t}\n \tfor _, host := range strings.Split(jump, \",\") {\n-\t\tif i := strings.LastIndex(host, \"@\"); i >= 0 {\n-\t\t\thost = host[i+1:]\n-\t\t}\n-\t\tif strings.HasPrefix(host, \"[\") {\n-\t\t\tif i := strings.IndexByte(host, ']'); i >= 0 {\n-\t\t\t\thost = host[:i+1]\n-\t\t\t}\n-\t\t} else if strings.Count(host, \":\") == 1 {\n-\t\t\thost, _, _ = strings.Cut(host, \":\")\n-\t\t}\n \t\tif host != \"\" && !strings.Contains(host, \"/\") && !initDynamic(host) && !initLoopbackHost(host) {\n \t\t\treturn true\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Skip attached jump operands",
+      "scenario": "Attached remote jump",
+      "step": "Then setup-remote-ssh-proxyjump-host: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -401,7 +401,7 @@\n func initRemotePositional(command string, args []string) bool {\n \tfor i := 0; i < len(args); i++ {\n \t\targ := args[i]\n-\t\tif command == \"ssh\" && strings.HasPrefix(arg, \"-J\") {\n+\t\tif command == \"ssh\" && arg == \"-J\" {\n \t\t\tjump := arg[2:]\n \t\t\tif arg == \"-J\" {\n \t\t\t\ti++\n"
+        }
+      }
+    },
+    {
+      "name": "Count any nonempty attached jump as remote",
+      "scenario": "Attached loopback jump",
+      "step": "Then setup-remote-ssh-proxyjump-host: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -410,7 +410,7 @@\n \t\t\t\t}\n \t\t\t\tjump = args[i]\n \t\t\t}\n-\t\t\tif initRemoteSSHJump(jump) {\n+\t\t\tif arg != \"-J\" || initRemoteSSHJump(jump) {\n \t\t\t\treturn true\n \t\t\t}\n \t\t\tcontinue\n"
+        }
+      }
+    },
+    {
+      "name": "Count loopback jump hosts as remote",
+      "scenario": "Loopback jump and destination",
+      "step": "Then setup-remote-ssh-proxyjump-host: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -448,7 +448,7 @@\n \t\t} else if strings.Count(host, \":\") == 1 {\n \t\t\thost, _, _ = strings.Cut(host, \":\")\n \t\t}\n-\t\tif host != \"\" && !strings.Contains(host, \"/\") && !initDynamic(host) && !initLoopbackHost(host) {\n+\t\tif host != \"\" && !strings.Contains(host, \"/\") && !initDynamic(host) {\n \t\t\treturn true\n \t\t}\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Stop without classifying the destination after local jumps",
+      "scenario": "Loopback jump with a remote destination",
+      "step": "Then setup-remote-ssh-proxyjump-host: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -413,7 +413,7 @@\n \t\t\tif initRemoteSSHJump(jump) {\n \t\t\t\treturn true\n \t\t\t}\n-\t\t\tcontinue\n+\t\t\treturn false\n \t\t}\n \t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n"
+        }
+      }
+    }
+  ]
+}

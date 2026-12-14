@@ -401,7 +401,33 @@ func initGitRepository(action string, args []string) string {
 func initRemotePositional(command string, args []string) bool {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if (command == "ssh" && (arg == "-i" || arg == "-F" || arg == "-l" || arg == "-o" || arg == "-p" || arg == "-J" || arg == "-b" || arg == "-c" || arg == "-W" || arg == "-L" || arg == "-R" || arg == "-D" || arg == "-S" || arg == "-E")) || (command == "ping" && (arg == "-I" || arg == "-S")) || (command == "nc" && arg == "-s") || (command == "telnet" && arg == "-l") {
+		if command == "ssh" && strings.HasPrefix(arg, "-J") {
+			jump := arg[2:]
+			if jump == "" && i+1 < len(args) {
+				i++
+				jump = args[i]
+			}
+			if strings.EqualFold(jump, "none") {
+				continue
+			}
+			for _, host := range strings.Split(jump, ",") {
+				if j := strings.LastIndex(host, "@"); j >= 0 {
+					host = host[j+1:]
+				}
+				if strings.HasPrefix(host, "[") {
+					if j := strings.Index(host, "]"); j >= 0 {
+						host = host[:j+1]
+					}
+				} else if j := strings.LastIndex(host, ":"); j >= 0 {
+					host = host[:j]
+				}
+				if host != "" && !strings.Contains(host, "/") && !initDynamic(host) && !initLoopbackHost(host) {
+					return true
+				}
+			}
+			continue
+		}
+		if (command == "ssh" && (arg == "-i" || arg == "-F" || arg == "-l" || arg == "-o" || arg == "-p" || arg == "-b" || arg == "-c" || arg == "-W" || arg == "-L" || arg == "-R" || arg == "-D" || arg == "-S" || arg == "-E")) || (command == "ping" && (arg == "-I" || arg == "-S")) || (command == "nc" && arg == "-s") || (command == "telnet" && arg == "-l") {
 			i++
 			continue
 		}

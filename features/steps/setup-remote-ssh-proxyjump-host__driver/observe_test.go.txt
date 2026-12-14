@@ -1,0 +1,18 @@
+package setup
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestSetupRemoteSSHProxyJumpHostAcceptance(t *testing.T) {
+	args := os.Args
+	if len(args) < 4 || args[len(args)-3] != "--" {
+		t.Fatalf("TestSetupRemoteSSHProxyJumpHostAcceptance in ./setup: got %q, want one command and its expected result after --", args)
+	}
+	command, want := args[len(args)-2], args[len(args)-1]
+	if got := fmt.Sprint(initContactsRemoteHost(command)); got != want {
+		t.Fatalf("initContactsRemoteHost(%q): got %s, want %s", command, got, want)
+	}
+}
