@@ -52,6 +52,7 @@ func initUnsetVariables(command string, env []string) []string {
 	}
 	var pending []assignment
 	var defaultAssignments []assignment
+	var unsetAssignments []assignment
 	depth := 0
 	brace := 0
 	var quotes []bool
@@ -83,11 +84,40 @@ func initUnsetVariables(command string, env []string) []string {
 			}
 			continue
 		}
+		if !double && brace == commandBrace && (c == ';' || c == '&' || c == '|' || c == '\n' || c == ')') {
+			for len(unsetAssignments) > 0 && unsetAssignments[len(unsetAssignments)-1].depth == depth && unsetAssignments[len(unsetAssignments)-1].brace == brace {
+				delete(set, unsetAssignments[len(unsetAssignments)-1].name)
+				unsetAssignments = unsetAssignments[:len(unsetAssignments)-1]
+			}
+		}
 		if !double && brace == commandBrace && (c == ';' || c == '&' || c == '|' || c == '\n') {
 			commandPosition = true
 			declaration = false
 		}
 		if atBoundary && !double {
+			if commandPosition && brace == commandBrace && len(command)-i >= 6 && command[i:i+5] == "unset" && isSpace(command[i+5]) {
+				j := i + 5
+				for j < len(command) && isSpace(command[j]) && command[j] != '\n' {
+					j++
+				}
+				functionMode := j+2 <= len(command) && command[j:j+2] == "-f" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';')
+				if j+2 <= len(command) && command[j:j+2] == "-v" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';') {
+					j += 2
+				}
+				if !functionMode {
+					for j < len(command) {
+						for j < len(command) && isSpace(command[j]) && command[j] != '\n' {
+							j++
+						}
+						n := name(j)
+						if n == "" || j+len(n) < len(command) && !isSpace(command[j+len(n)]) && command[j+len(n)] != ';' && command[j+len(n)] != '&' && command[j+len(n)] != '|' && command[j+len(n)] != ')' && command[j+len(n)] != '<' && command[j+len(n)] != '>' {
+							break
+						}
+						unsetAssignments = append(unsetAssignments, assignment{n, depth, brace})
+						j += len(n)
+					}
+				}
+			}
 			if n := name(i); n != "" && i+len(n) < len(command) && command[i+len(n)] == '=' {
 				if brace == commandBrace && (commandPosition || declaration) {
 					pending = append(pending, assignment{n, depth, brace})

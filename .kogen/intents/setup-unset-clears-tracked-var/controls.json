@@ -1,0 +1,71 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_unset_variable.go": {
+        "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -41,6 +41,39 @@\n \t\treturn command[at:end]\n \t}\n \tisSpace := func(c byte) bool { return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r' || c == '\\v' || c == '\\f' }\n+\tclearUnset := func(at int) {\n+\t\tend := at\n+\t\tfor end < len(command) && command[end] != '\\n' && isSpace(command[end]) {\n+\t\t\tend++\n+\t\t}\n+\t\tif at == end {\n+\t\t\treturn\n+\t\t}\n+\t\tseparates := func(c byte) bool {\n+\t\t\treturn isSpace(c) || c == ';' || c == '&' || c == '|' || c == ')' || c == '<' || c == '>'\n+\t\t}\n+\t\tif end+2 < len(command) && command[end] == '-' && separates(command[end+2]) {\n+\t\t\tswitch command[end+1] {\n+\t\t\tcase 'v':\n+\t\t\t\tend += 2\n+\t\t\tdefault:\n+\t\t\t\treturn\n+\t\t\t}\n+\t\t}\n+\t\tfor end < len(command) {\n+\t\t\tif command[end] != '\\n' && isSpace(command[end]) {\n+\t\t\t\tend++\n+\t\t\t\tcontinue\n+\t\t\t}\n+\t\t\toperand := name(end)\n+\t\t\tnext := end + len(operand)\n+\t\t\tif operand == \"\" || next < len(command) && !separates(command[next]) {\n+\t\t\t\tbreak\n+\t\t\t}\n+\t\t\tdelete(set, operand)\n+\t\t\tend = next\n+\t\t}\n+\t}\n \tboundary := true\n \tcommandPosition := true\n \tdeclaration := false\n@@ -88,6 +121,9 @@\n \t\t\tdeclaration = false\n \t\t}\n \t\tif atBoundary && !double {\n+\t\t\tif commandPosition && brace == commandBrace && name(i) == \"unset\" {\n+\t\t\t\tclearUnset(i + len(\"unset\"))\n+\t\t\t}\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n \t\t\t\tif brace == commandBrace && (commandPosition || declaration) {\n \t\t\t\t\tpending = append(pending, assignment{n, depth, brace})\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Requires variable mode",
+      "scenario": "A plain unset clears an assignment",
+      "step": "Then setup-unset-clears-tracked-var: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -51,6 +51,9 @@\n \t\t}\n \t\tseparates := func(c byte) bool {\n \t\t\treturn isSpace(c) || c == ';' || c == '&' || c == '|' || c == ')' || c == '<' || c == '>'\n+\t\t}\n+\t\tif end == len(command) || command[end] != '-' {\n+\t\t\treturn\n \t\t}\n \t\tif end+2 < len(command) && command[end] == '-' && separates(command[end+2]) {\n \t\t\tswitch command[end+1] {\n"
+        }
+      }
+    },
+    {
+      "name": "Ignores variable mode",
+      "scenario": "Variable mode clears an assignment",
+      "step": "Then setup-unset-clears-tracked-var: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -55,7 +55,7 @@\n \t\tif end+2 < len(command) && command[end] == '-' && separates(command[end+2]) {\n \t\t\tswitch command[end+1] {\n \t\t\tcase 'v':\n-\t\t\t\tend += 2\n+\t\t\t\treturn\n \t\t\tdefault:\n \t\t\t\treturn\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Only clears the first operand",
+      "scenario": "One unset clears multiple assignments",
+      "step": "Then setup-unset-clears-tracked-var: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -71,7 +71,7 @@\n \t\t\t\tbreak\n \t\t\t}\n \t\t\tdelete(set, operand)\n-\t\t\tend = next\n+\t\t\tbreak\n \t\t}\n \t}\n \tboundary := true\n"
+        }
+      }
+    },
+    {
+      "name": "Function mode clears variables",
+      "scenario": "Function mode preserves the variable",
+      "step": "Then setup-unset-clears-tracked-var: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -54,7 +54,7 @@\n \t\t}\n \t\tif end+2 < len(command) && command[end] == '-' && separates(command[end+2]) {\n \t\t\tswitch command[end+1] {\n-\t\t\tcase 'v':\n+\t\t\tcase 'v', 'f':\n \t\t\t\tend += 2\n \t\t\tdefault:\n \t\t\t\treturn\n"
+        }
+      }
+    },
+    {
+      "name": "Recognizes an argument as a command",
+      "scenario": "An argument named unset preserves the variable",
+      "step": "Then setup-unset-clears-tracked-var: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -121,7 +121,7 @@\n \t\t\tdeclaration = false\n \t\t}\n \t\tif atBoundary && !double {\n-\t\t\tif commandPosition && brace == commandBrace && name(i) == \"unset\" {\n+\t\t\tif brace == commandBrace && name(i) == \"unset\" {\n \t\t\t\tclearUnset(i + len(\"unset\"))\n \t\t\t}\n \t\t\tif n := name(i); n != \"\" && i+len(n) < len(command) && command[i+len(n)] == '=' {\n"
+        }
+      }
+    },
+    {
+      "name": "Recognizes a quoted command word",
+      "scenario": "A quoted unset word preserves the variable",
+      "step": "Then setup-unset-clears-tracked-var: the unset variable array is:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -121,6 +121,9 @@\n \t\t\tdeclaration = false\n \t\t}\n \t\tif atBoundary && !double {\n+\t\t\tif commandPosition && brace == commandBrace && i+len(`\"unset\"`) <= len(command) && command[i:i+len(`\"unset\"`)] == `\"unset\"` {\n+\t\t\t\tclearUnset(i + len(`\"unset\"`))\n+\t\t\t}\n \t\t\tif commandPosition && brace == commandBrace && name(i) == \"unset\" {\n \t\t\t\tclearUnset(i + len(\"unset\"))\n \t\t\t}\n"
+        }
+      }
+    }
+  ]
+}
