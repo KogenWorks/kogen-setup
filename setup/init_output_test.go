@@ -177,7 +177,7 @@ func TestInitReportsReplacedDetectedCheck(t *testing.T) {
 	f.write("cmd/app/main.go", "package main\nfunc main() {}\n")
 	f.commitAll("go app")
 	out, _ := f.mustRun()
-	line := "Replaced: go-test (go test ./...) with (go test ./cmd/app)"
+	line := "Replaced: go-test (go test -vet=off ./...) with (go test ./cmd/app)"
 	if !strings.Contains(out, line+"\n") || strings.Index(out, "Checks: ") > strings.Index(out, line) || strings.Index(out, line) > strings.Index(out, "Acceptance: ") {
 		t.Fatalf("summary: %s", out)
 	}
@@ -203,7 +203,7 @@ echo 'ok example.com/app 0.001s'`)
 	f.commitAll("go app")
 	out, _ := f.mustRun()
 	for _, line := range []string{
-		"Replaced: go-test (go test ./...) with (go test ./cmd/app)",
+		"Replaced: go-test (go test -vet=off ./...) with (go test ./cmd/app)",
 		"Left out: go-test (go test ./cmd/app) failed with status 1",
 	} {
 		if !strings.Contains(out, line) {

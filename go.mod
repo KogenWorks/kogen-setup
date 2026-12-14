@@ -3,8 +3,8 @@ module github.com/KogenAI/kogen-setup
 go 1.27.2
 
 require (
-	github.com/KogenAI/kogen-coordinator v0.0.0-20261118001611-e643661cb646
-	github.com/KogenAI/kogen-executor v0.0.0-20261109224447-6396bc976408
+	github.com/KogenAI/kogen-coordinator v0.0.0-20261214114423-fe1e68a4da54
+	github.com/KogenAI/kogen-executor v0.0.0-20261214134457-a99a354cefa1
 	github.com/KogenAI/kogen-loop v0.0.0-20261111104243-16bc90355dfb
 	github.com/KogenAI/kogen-verification v0.0.0-20261104033953-b7d89bf3b513
 )

@@ -33,6 +33,15 @@ YAML read after Init); and `error` is null on success or the error string on
 failure. The process returns Init's exit code. Init's human-readable output and
 any error go to stderr, an error with its indented detail lines. Existing valid configuration is reported on repeat runs.
 
+### Use Antigravity for discovery
+
+With a signed-in `agy` on PATH, run `KOGEN_INIT_ROUTE=antigravity kogen init`
+or `KOGEN_INIT_ROUTE=antigravity ./kogen-setup /path/to/checkout`.
+This opt-in uses Gemini 4 Neon for discovery and writes Antigravity for Shape,
+Build and Review when creating a new lineup. Existing lineups are preserved.
+Setup leaves the default route selection unchanged. If the requested executor
+is unavailable or fails, Setup stops without switching providers.
+
 ### Generate an application
 
 For example, with Elixir/Mix, the Phoenix generator, PostgreSQL, make and Git
