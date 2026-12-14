@@ -74,7 +74,7 @@ func initCredentialLiteral(command string) (string, bool) {
 			curl, atStart = false, true
 		}
 		if atStart && !initAssignmentRE.MatchString(trimmed) {
-			curl, atStart = trimmed == "curl", false
+			curl, atStart = trimmed[strings.LastIndexByte(trimmed, '/')+1:] == "curl", false
 		}
 		if curl {
 			start := -1

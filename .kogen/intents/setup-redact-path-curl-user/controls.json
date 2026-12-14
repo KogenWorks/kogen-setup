@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -74,7 +74,7 @@\n \t\t\tcurl, atStart = false, true\n \t\t}\n \t\tif atStart && !initAssignmentRE.MatchString(trimmed) {\n-\t\t\tcurl, atStart = trimmed == \"curl\", false\n+\t\t\tcurl, atStart = trimmed[strings.LastIndexByte(trimmed, '/')+1:] == \"curl\", false\n \t\t}\n \t\tif curl {\n \t\t\tstart := -1\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "bare curl only",
+      "scenario": "Match curl by executable basename",
+      "step": "Then setup-redact-path-curl-user: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -74,7 +74,7 @@\n \t\t\tcurl, atStart = false, true\n \t\t}\n \t\tif atStart && !initAssignmentRE.MatchString(trimmed) {\n-\t\t\tcurl, atStart = trimmed[strings.LastIndexByte(trimmed, '/')+1:] == \"curl\", false\n+\t\t\tcurl, atStart = trimmed == \"curl\", false\n \t\t}\n \t\tif curl {\n \t\t\tstart := -1\n"
+        }
+      }
+    },
+    {
+      "name": "recognize only the first directory",
+      "scenario": "Match curl by executable basename",
+      "step": "Then setup-redact-path-curl-user: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -74,7 +74,7 @@\n \t\t\tcurl, atStart = false, true\n \t\t}\n \t\tif atStart && !initAssignmentRE.MatchString(trimmed) {\n-\t\t\tcurl, atStart = trimmed[strings.LastIndexByte(trimmed, '/')+1:] == \"curl\", false\n+\t\t\tcurl, atStart = trimmed == \"curl\" || trimmed == \"/usr/bin/curl\", false\n \t\t}\n \t\tif curl {\n \t\t\tstart := -1\n"
+        }
+      }
+    },
+    {
+      "name": "match a suffix rather than the basename",
+      "scenario": "Match curl by executable basename",
+      "step": "Then setup-redact-path-curl-user: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -74,7 +74,7 @@\n \t\t\tcurl, atStart = false, true\n \t\t}\n \t\tif atStart && !initAssignmentRE.MatchString(trimmed) {\n-\t\t\tcurl, atStart = trimmed[strings.LastIndexByte(trimmed, '/')+1:] == \"curl\", false\n+\t\t\tcurl, atStart = strings.HasSuffix(trimmed, \"curl\"), false\n \t\t}\n \t\tif curl {\n \t\t\tstart := -1\n"
+        }
+      }
+    },
+    {
+      "name": "miss -u passwords",
+      "scenario": "Match curl by executable basename",
+      "step": "Then setup-redact-path-curl-user: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -82,14 +82,14 @@\n \t\t\t\tstart = w.start\n \t\t\t} else if trimmed == \"--\" {\n \t\t\t\tcurl = false\n-\t\t\t} else if trimmed == \"-u\" || trimmed == \"-U\" || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n+\t\t\t} else if trimmed == \"--disabled-control\" || trimmed == \"-U\" || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n \t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], \";|&\\n\\r()\") {\n \t\t\t\t\tuserValue = i + 1\n \t\t\t\t}\n \t\t\t\tcontinue\n \t\t\t} else if strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\") {\n \t\t\t\tstart = w.start + strings.IndexByte(text, '=') + 1\n-\t\t\t} else if strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\") {\n+\t\t\t} else if strings.HasPrefix(trimmed, \"--disabled-control\") || strings.HasPrefix(trimmed, \"-U\") {\n \t\t\t\tstart = w.start + strings.Index(text, trimmed) + 2\n \t\t\t}\n \t\t\tif start >= 0 {\n"
+        }
+      }
+    },
+    {
+      "name": "miss -U passwords",
+      "scenario": "Match curl by executable basename",
+      "step": "Then setup-redact-path-curl-user: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -82,14 +82,14 @@\n \t\t\t\tstart = w.start\n \t\t\t} else if trimmed == \"--\" {\n \t\t\t\tcurl = false\n-\t\t\t} else if trimmed == \"-u\" || trimmed == \"-U\" || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n+\t\t\t} else if trimmed == \"-u\" || trimmed == \"--disabled-control\" || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n \t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], \";|&\\n\\r()\") {\n \t\t\t\t\tuserValue = i + 1\n \t\t\t\t}\n \t\t\t\tcontinue\n \t\t\t} else if strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\") {\n \t\t\t\tstart = w.start + strings.IndexByte(text, '=') + 1\n-\t\t\t} else if strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\") {\n+\t\t\t} else if strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"--disabled-control\") {\n \t\t\t\tstart = w.start + strings.Index(text, trimmed) + 2\n \t\t\t}\n \t\t\tif start >= 0 {\n"
+        }
+      }
+    },
+    {
+      "name": "miss --user passwords",
+      "scenario": "Match curl by executable basename",
+      "step": "Then setup-redact-path-curl-user: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -82,12 +82,12 @@\n \t\t\t\tstart = w.start\n \t\t\t} else if trimmed == \"--\" {\n \t\t\t\tcurl = false\n-\t\t\t} else if trimmed == \"-u\" || trimmed == \"-U\" || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n+\t\t\t} else if trimmed == \"-u\" || trimmed == \"-U\" || trimmed == \"--disabled-control\" || trimmed == \"--proxy-user\" {\n \t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], \";|&\\n\\r()\") {\n \t\t\t\t\tuserValue = i + 1\n \t\t\t\t}\n \t\t\t\tcontinue\n-\t\t\t} else if strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\") {\n+\t\t\t} else if strings.HasPrefix(trimmed, \"--disabled-control\") || strings.HasPrefix(trimmed, \"--proxy-user=\") {\n \t\t\t\tstart = w.start + strings.IndexByte(text, '=') + 1\n \t\t\t} else if strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\") {\n \t\t\t\tstart = w.start + strings.Index(text, trimmed) + 2\n"
+        }
+      }
+    },
+    {
+      "name": "miss --proxy-user passwords",
+      "scenario": "Match curl by executable basename",
+      "step": "Then setup-redact-path-curl-user: the credential scanner returns these exact results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -82,12 +82,12 @@\n \t\t\t\tstart = w.start\n \t\t\t} else if trimmed == \"--\" {\n \t\t\t\tcurl = false\n-\t\t\t} else if trimmed == \"-u\" || trimmed == \"-U\" || trimmed == \"--user\" || trimmed == \"--proxy-user\" {\n+\t\t\t} else if trimmed == \"-u\" || trimmed == \"-U\" || trimmed == \"--user\" || trimmed == \"--disabled-control\" {\n \t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], \";|&\\n\\r()\") {\n \t\t\t\t\tuserValue = i + 1\n \t\t\t\t}\n \t\t\t\tcontinue\n-\t\t\t} else if strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--proxy-user=\") {\n+\t\t\t} else if strings.HasPrefix(trimmed, \"--user=\") || strings.HasPrefix(trimmed, \"--disabled-control\") {\n \t\t\t\tstart = w.start + strings.IndexByte(text, '=') + 1\n \t\t\t} else if strings.HasPrefix(trimmed, \"-u\") || strings.HasPrefix(trimmed, \"-U\") {\n \t\t\t\tstart = w.start + strings.Index(text, trimmed) + 2\n"
+        }
+      }
+    }
+  ]
+}
