@@ -78,6 +78,13 @@ func TestInitCredentialLiteralAuthorization(t *testing.T) {
 		{"basic literal", `curl -H "Authorization: Basic abc123" https://example.com`, `curl -H "Authorization: Basic ***" https://example.com`, true},
 		{"token literal", "curl -H \"Authorization: tOkEn\t abc123\" https://example.com", "curl -H \"Authorization: tOkEn\t ***\" https://example.com", true},
 		{"bearer literal", "curl -H \"Authorization: bEaReR\t abc123\" https://example.com", "curl -H \"Authorization: bEaReR\t ***\" https://example.com", true},
+		{"proxy basic env", `curl -H "Proxy-Authorization: Basic $PROXY_CREDS" https://example.com`, `curl -H "Proxy-Authorization: Basic $PROXY_CREDS" https://example.com`, false},
+		{"proxy token env", `curl -H "Proxy-Authorization: Token $PROXY_CREDS" https://example.com`, `curl -H "Proxy-Authorization: Token $PROXY_CREDS" https://example.com`, false},
+		{"proxy bearer env", `curl -H "Proxy-Authorization: Bearer $PROXY_CREDS" https://example.com`, `curl -H "Proxy-Authorization: Bearer $PROXY_CREDS" https://example.com`, false},
+		{"proxy mixed braced", "curl -H \"pRoXy-AuThOrIzAtIoN: bEaReR\t ${PROXY_CREDS}\" https://example.com", "curl -H \"pRoXy-AuThOrIzAtIoN: bEaReR\t ${PROXY_CREDS}\" https://example.com", false},
+		{"proxy basic literal", `curl -H "Proxy-Authorization: Basic dXNlcjpwYXNz" https://example.com`, `curl -H "Proxy-Authorization: Basic ***" https://example.com`, true},
+		{"proxy bearer literal", `curl -H "Proxy-Authorization: Bearer dXNlcjpwYXNz" https://example.com`, `curl -H "Proxy-Authorization: Bearer ***" https://example.com`, true},
+		{"proxy token literal", "curl -H \"pRoXy-AuThOrIzAtIoN: tOkEn\t dXNlcjpwYXNz\" https://example.com", "curl -H \"pRoXy-AuThOrIzAtIoN: tOkEn\t ***\" https://example.com", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

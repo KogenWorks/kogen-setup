@@ -1,0 +1,61 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -78,7 +78,7 @@\n \t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\toffset++\n \t\t\t}\n-\t\t\tif strings.EqualFold(trimmed[:colon], \"Authorization\") {\n+\t\t\tif strings.EqualFold(trimmed[:colon], \"Authorization\") || strings.EqualFold(trimmed[:colon], \"Proxy-Authorization\") {\n \t\t\t\tend := offset\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Proxy header matching is case-sensitive",
+      "scenario": "Proxy authorization environment references are not literals",
+      "step": "Then setup-proxy-auth-header-scheme: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -78,7 +78,7 @@\n \t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\toffset++\n \t\t\t}\n-\t\t\tif strings.EqualFold(trimmed[:colon], \"Authorization\") || strings.EqualFold(trimmed[:colon], \"Proxy-Authorization\") {\n+\t\t\tif strings.EqualFold(trimmed[:colon], \"Authorization\") || trimmed[:colon] == \"Proxy-Authorization\" {\n \t\t\t\tend := offset\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy Basic is not skipped",
+      "scenario": "Proxy authorization environment references are not literals",
+      "step": "Then setup-proxy-auth-header-scheme: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -83,7 +83,7 @@\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && ((strings.EqualFold(text[offset:end], \"Basic\") && !strings.EqualFold(trimmed[:colon], \"Proxy-Authorization\")) || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\toffset++\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy Token is not skipped",
+      "scenario": "Proxy authorization environment references are not literals",
+      "step": "Then setup-proxy-auth-header-scheme: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -83,7 +83,7 @@\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || (strings.EqualFold(text[offset:end], \"Token\") && !strings.EqualFold(trimmed[:colon], \"Proxy-Authorization\")) || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\toffset++\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy Bearer is not skipped",
+      "scenario": "Proxy authorization environment references are not literals",
+      "step": "Then setup-proxy-auth-header-scheme: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -83,7 +83,7 @@\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || (strings.EqualFold(text[offset:end], \"Bearer\") && !strings.EqualFold(trimmed[:colon], \"Proxy-Authorization\"))) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\toffset++\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy literal redaction erases the scheme",
+      "scenario": "Proxy authorization literal redaction preserves the scheme",
+      "step": "Then setup-proxy-auth-header-scheme: credential detection returns these results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -78,6 +78,7 @@\n \t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\toffset++\n \t\t\t}\n+\t\t\tvalueStart := offset\n \t\t\tif strings.EqualFold(trimmed[:colon], \"Authorization\") || strings.EqualFold(trimmed[:colon], \"Proxy-Authorization\") {\n \t\t\t\tend := offset\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n@@ -92,7 +93,11 @@\n \t\t\t} else if strings.HasPrefix(strings.ToLower(text[offset:]), \"bearer \") {\n \t\t\t\toffset += len(\"bearer \")\n \t\t\t}\n+\t\t\tpreviousSpanCount := len(spans)\n \t\t\tadd(w.start+offset, w.end)\n+\t\t\tif strings.EqualFold(trimmed[:colon], \"Proxy-Authorization\") && len(spans) > previousSpanCount {\n+\t\t\t\tspans[previousSpanCount].start = w.start + valueStart\n+\t\t\t}\n \t\t\tcontinue\n \t\t}\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 {\n"
+        }
+      }
+    }
+  ]
+}

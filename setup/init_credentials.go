@@ -78,7 +78,7 @@ func initCredentialLiteral(command string) (string, bool) {
 			for offset < len(text) && (text[offset] == ' ' || text[offset] == '\t') {
 				offset++
 			}
-			if strings.EqualFold(trimmed[:colon], "Authorization") {
+			if strings.EqualFold(trimmed[:colon], "Authorization") || strings.EqualFold(trimmed[:colon], "Proxy-Authorization") {
 				end := offset
 				for end < len(text) && text[end] != ' ' && text[end] != '\t' {
 					end++
