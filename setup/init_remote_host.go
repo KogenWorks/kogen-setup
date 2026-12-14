@@ -399,7 +399,7 @@ func initGitRepository(action string, args []string) string {
 func initRemotePositional(command string, args []string) bool {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if (command == "ssh" && (arg == "-i" || arg == "-F" || arg == "-l")) || (command == "ping" && arg == "-I") || (command == "nc" && arg == "-s") || (command == "telnet" && arg == "-l") {
+		if (command == "ssh" && (arg == "-i" || arg == "-F" || arg == "-l" || arg == "-o" || arg == "-p" || arg == "-J" || arg == "-b" || arg == "-c" || arg == "-W" || arg == "-L" || arg == "-R" || arg == "-D")) || (command == "ping" && arg == "-I") || (command == "nc" && arg == "-s") || (command == "telnet" && arg == "-l") {
 			i++
 			continue
 		}
