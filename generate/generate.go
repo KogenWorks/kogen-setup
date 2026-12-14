@@ -54,7 +54,7 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 	if len(entries) != 0 {
 		return 2, "", fmt.Errorf("target directory is not empty: %s", dir)
 	}
-	address := menu + stack + ".json"
+	address := strings.TrimRight(menu, "/") + "/" + stack + ".json"
 	req, err := http.NewRequestWithContext(s.Context(), http.MethodGet, address, nil)
 	if err != nil {
 		return 1, "", fmt.Errorf("fetch %s: %w", address, err)

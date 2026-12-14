@@ -303,3 +303,32 @@ func TestNamedCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestGenerateMenuPrefixSlash(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		trimSlash bool
+	}{
+		{"with trailing slash", false},
+		{"without trailing slash", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := fixture(t)
+			paths := make(chan string, 1)
+			prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+				paths <- r.URL.Path
+				io.WriteString(w, `{"starting_points":[{"commands":["mkdir {{app}}", "true", "true", "true"]}]}`)
+			})
+			if tc.trimSlash {
+				prefix = strings.TrimSuffix(prefix, "/")
+			}
+			exit, path, err := Generate(s, "go-cli", "demo", "target", prefix)
+			if exit != 0 || err != nil || path != filepath.Join(s.Cwd, "target", "demo") {
+				t.Fatalf("Generate: exit %d path %q error %v; expected success and generated path", exit, path, err)
+			}
+			if got := <-paths; got != "/generators/go-cli.json" {
+				t.Errorf("request path: %q; expected %q", got, "/generators/go-cli.json")
+			}
+		})
+	}
+}
