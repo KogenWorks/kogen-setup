@@ -14,6 +14,20 @@ func TestInitCredentialLiteralHeaderEquals(t *testing.T) {
 		{"bearer environment", `curl --header="Authorization: Bearer $API_TOKEN" https://example.com`, `curl --header="Authorization: Bearer $API_TOKEN" https://example.com`, false},
 		{"api key environment", `curl --header='X-API-Key: ${API_KEY}' https://example.com`, `curl --header='X-API-Key: ${API_KEY}' https://example.com`, false},
 		{"non-secret", `curl --header="Accept: application/json" https://example.com`, `curl --header="Accept: application/json" https://example.com`, false},
+		{"unquoted long authorization", `curl --header=Authorization:secret`, `curl --header=Authorization:***`, true},
+		{"unquoted long api key", `curl --header=X-Api-Key:secret123`, `curl --header=X-Api-Key:***`, true},
+		{"short bearer", `curl -H="Authorization: Bearer secret"`, `curl -H="Authorization: Bearer ***"`, true},
+		{"unquoted short api key", `curl -H=X-Api-Key:secret123`, `curl -H=X-Api-Key:***`, true},
+		{"short basic", `curl -H="Authorization: Basic s3cret" https://example.com`, `curl -H="Authorization: Basic ***" https://example.com`, true},
+		{"short token", `curl -H='Authorization: Token s3cret' https://example.com`, `curl -H='Authorization: Token ***' https://example.com`, true},
+		{"password colon", `tool --password=Authorization:secret`, `tool --password=***`, true},
+		{"unquoted long environment", `curl --header=Authorization:$TOKEN`, `curl --header=Authorization:$TOKEN`, false},
+		{"short trailing spacing", `curl -H="Authorization: Bearer secret  " next`, `curl -H="Authorization: Bearer ***  " next`, true},
+		{"long trailing spacing", "curl --header=\"X-Api-Key: secret\t \" next", "curl --header=\"X-Api-Key: ***\t \" next", true},
+		{"scheme environment with spacing", `curl -H="Authorization: Basic $TOKEN  "`, `curl -H="Authorization: Basic $TOKEN  "`, false},
+		{"empty header credential", `curl --header=Authorization:`, `curl --header=Authorization:`, false},
+		{"multiple credentials", `curl --header=Authorization:$TOKEN -H=X-Api-Key:secret`, `curl --header=Authorization:$TOKEN -H=X-Api-Key:***`, true},
+		{"short environment", `curl -H="X-Api-Key: ${API_KEY}"`, `curl -H="X-Api-Key: ${API_KEY}"`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

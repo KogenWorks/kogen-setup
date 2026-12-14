@@ -73,9 +73,15 @@ func initCredentialLiteral(command string) (string, bool) {
 		}
 		header := trimmed
 		headerStart := strings.Index(text, trimmed)
-		if eq := strings.IndexByte(text, '='); eq >= 0 && strings.HasPrefix(text, "--") && eq+1 < len(text) && (text[eq+1] == '\'' || text[eq+1] == '"') {
-			headerStart = eq + 2
-			header = strings.TrimRight(text[headerStart:], "\"'")
+		if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {
+			quoted := text[eq+1] == '\'' || text[eq+1] == '"'
+			if text[:eq] == "--header" || text[:eq] == "-H" || (strings.HasPrefix(text, "--") && quoted) {
+				headerStart = eq + 1
+				if quoted {
+					headerStart++
+				}
+				header = strings.TrimRight(text[headerStart:], "\"'")
+			}
 		}
 		// A quoted HTTP header is a single shell word. A name containing "=" is
 		// an assignment or flag whose whole value follows the "=".
@@ -98,7 +104,14 @@ func initCredentialLiteral(command string) (string, bool) {
 			} else if strings.HasPrefix(strings.ToLower(text[offset:]), "bearer ") {
 				offset += len("bearer ")
 			}
-			add(w.start+offset, w.end)
+			end := len(text)
+			for end > offset && (text[end-1] == '\'' || text[end-1] == '"') {
+				end--
+			}
+			for end > offset && (text[end-1] == ' ' || text[end-1] == '\t') {
+				end--
+			}
+			add(w.start+offset, w.start+end)
 			continue
 		}
 		if eq := strings.IndexByte(text, '='); eq >= 0 {

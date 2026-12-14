@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -73,9 +73,15 @@\n \t\t}\n \t\theader := trimmed\n \t\theaderStart := strings.Index(text, trimmed)\n-\t\tif eq := strings.IndexByte(text, '='); eq >= 0 && strings.HasPrefix(text, \"--\") && eq+1 < len(text) && (text[eq+1] == '\\'' || text[eq+1] == '\"') {\n-\t\t\theaderStart = eq + 2\n-\t\t\theader = strings.TrimRight(text[headerStart:], \"\\\"'\")\n+\t\tif eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n+\t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n+\t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || (quoted && strings.HasPrefix(text, \"--\")) {\n+\t\t\t\theaderStart = eq + 1\n+\t\t\t\tif quoted {\n+\t\t\t\t\theaderStart++\n+\t\t\t\t}\n+\t\t\t\theader = strings.TrimRight(text[headerStart:], \"\\\"'\")\n+\t\t\t}\n \t\t}\n \t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n \t\t// an assignment or flag whose whole value follows the \"=\".\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Miss unquoted long header flags",
+      "scenario": "Redact header literals without changing shell syntax",
+      "step": "Then setup-cred-unquoted-header-flag: the scanner returns these command results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -75,7 +75,7 @@\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n-\t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || (quoted && strings.HasPrefix(text, \"--\")) {\n+\t\t\tif text[:eq] == \"-H\" || (quoted && strings.HasPrefix(text, \"--\")) {\n \t\t\t\theaderStart = eq + 1\n \t\t\t\tif quoted {\n \t\t\t\t\theaderStart++\n"
+        }
+      }
+    },
+    {
+      "name": "Miss quoted short header flags",
+      "scenario": "Redact header literals without changing shell syntax",
+      "step": "Then setup-cred-unquoted-header-flag: the scanner returns these command results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -75,7 +75,7 @@\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n-\t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || (quoted && strings.HasPrefix(text, \"--\")) {\n+\t\t\tif text[:eq] == \"--header\" || (text[:eq] == \"-H\" && !quoted) || (quoted && strings.HasPrefix(text, \"--\")) {\n \t\t\t\theaderStart = eq + 1\n \t\t\t\tif quoted {\n \t\t\t\t\theaderStart++\n"
+        }
+      }
+    },
+    {
+      "name": "Miss unquoted short header flags",
+      "scenario": "Redact header literals without changing shell syntax",
+      "step": "Then setup-cred-unquoted-header-flag: the scanner returns these command results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -75,7 +75,7 @@\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n-\t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || (quoted && strings.HasPrefix(text, \"--\")) {\n+\t\t\tif text[:eq] == \"--header\" || (text[:eq] == \"-H\" && quoted) || (quoted && strings.HasPrefix(text, \"--\")) {\n \t\t\t\theaderStart = eq + 1\n \t\t\t\tif quoted {\n \t\t\t\t\theaderStart++\n"
+        }
+      }
+    },
+    {
+      "name": "Consume the authorization scheme with the credential",
+      "scenario": "Redact header literals without changing shell syntax",
+      "step": "Then setup-cred-unquoted-header-flag: the scanner returns these command results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -95,7 +95,7 @@\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end == len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\t\t\toffset++\n"
+        }
+      }
+    },
+    {
+      "name": "Redact environment references as literals",
+      "scenario": "Redact header literals without changing shell syntax",
+      "step": "Then setup-cred-unquoted-header-flag: the scanner returns these command results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -23,7 +23,7 @@\n \t\tfor end > start && (command[end-1] == '\\'' || command[end-1] == '\"') {\n \t\t\tend--\n \t\t}\n-\t\tif start < end && !environmentValue.MatchString(command[start:end]) {\n+\t\tif start < end {\n \t\t\tspans = append(spans, credentialSpan{start, end})\n \t\t}\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "Treat other unquoted long flags as header flags",
+      "scenario": "Redact header literals without changing shell syntax",
+      "step": "Then setup-cred-unquoted-header-flag: the scanner returns these command results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -75,7 +75,7 @@\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n-\t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || (quoted && strings.HasPrefix(text, \"--\")) {\n+\t\t\tif strings.HasPrefix(text, \"--\") || text[:eq] == \"-H\" || (quoted && strings.HasPrefix(text, \"--\")) {\n \t\t\t\theaderStart = eq + 1\n \t\t\t\tif quoted {\n \t\t\t\t\theaderStart++\n"
+        }
+      }
+    },
+    {
+      "name": "Miss non-Authorization credential headers in equals form",
+      "scenario": "Redact header literals without changing shell syntax",
+      "step": "Then setup-cred-unquoted-header-flag: the scanner returns these command results",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -85,7 +85,7 @@\n \t\t}\n \t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n \t\t// an assignment or flag whose whole value follows the \"=\".\n-\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n+\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) && (headerStart <= 1 || strings.EqualFold(header[:colon], \"Authorization\")) {\n \t\t\toffset := headerStart + colon + 1\n \t\t\tfor offset < len(text) && (text[offset] == ' ' || text[offset] == '\\t') {\n \t\t\t\toffset++\n"
+        }
+      }
+    }
+  ]
+}
