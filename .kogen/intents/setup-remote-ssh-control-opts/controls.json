@@ -1,0 +1,71 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_remote_host.go": {
+        "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -401,7 +401,7 @@\n func initRemotePositional(command string, args []string) bool {\n \tfor i := 0; i < len(args); i++ {\n \t\targ := args[i]\n-\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\")) || (command == \"ping\" && arg == \"-I\") || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n+\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n \t\t\tcontinue\n \t\t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "ssh -S value hides a remote destination",
+      "scenario": "SSH control socket before a remote destination",
+      "step": "Then setup-remote-ssh-control-opts: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -401,7 +401,7 @@\n func initRemotePositional(command string, args []string) bool {\n \tfor i := 0; i < len(args); i++ {\n \t\targ := args[i]\n-\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n+\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n \t\t\tcontinue\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "ssh -S incorrectly treats loopback as remote",
+      "scenario": "SSH control socket before a loopback destination",
+      "step": "Then setup-remote-ssh-control-opts: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -401,6 +401,9 @@\n func initRemotePositional(command string, args []string) bool {\n \tfor i := 0; i < len(args); i++ {\n \t\targ := args[i]\n+\t\tif command == \"ssh\" && arg == \"-S\" && i+2 < len(args) {\n+\t\t\treturn true\n+\t\t}\n \t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n \t\t\tcontinue\n"
+        }
+      }
+    },
+    {
+      "name": "ssh -E value hides a remote destination",
+      "scenario": "SSH log file before a remote destination",
+      "step": "Then setup-remote-ssh-control-opts: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -401,7 +401,7 @@\n func initRemotePositional(command string, args []string) bool {\n \tfor i := 0; i < len(args); i++ {\n \t\targ := args[i]\n-\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n+\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n \t\t\tcontinue\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "ssh -E incorrectly treats loopback as remote",
+      "scenario": "SSH log file before a loopback destination",
+      "step": "Then setup-remote-ssh-control-opts: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -401,6 +401,9 @@\n func initRemotePositional(command string, args []string) bool {\n \tfor i := 0; i < len(args); i++ {\n \t\targ := args[i]\n+\t\tif command == \"ssh\" && arg == \"-E\" && i+2 < len(args) {\n+\t\t\treturn true\n+\t\t}\n \t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n \t\t\tcontinue\n"
+        }
+      }
+    },
+    {
+      "name": "ping -S value hides a remote destination",
+      "scenario": "Ping source address before a remote destination",
+      "step": "Then setup-remote-ssh-control-opts: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -401,7 +401,7 @@\n func initRemotePositional(command string, args []string) bool {\n \tfor i := 0; i < len(args); i++ {\n \t\targ := args[i]\n-\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n+\t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && arg == \"-I\") || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n \t\t\tcontinue\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "ping -S incorrectly treats loopback as remote",
+      "scenario": "Ping source address before a loopback destination",
+      "step": "Then setup-remote-ssh-control-opts: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -401,6 +401,9 @@\n func initRemotePositional(command string, args []string) bool {\n \tfor i := 0; i < len(args); i++ {\n \t\targ := args[i]\n+\t\tif command == \"ping\" && arg == \"-S\" && i+2 < len(args) {\n+\t\t\treturn true\n+\t\t}\n \t\tif (command == \"ssh\" && (arg == \"-i\" || arg == \"-F\" || arg == \"-l\" || arg == \"-o\" || arg == \"-p\" || arg == \"-J\" || arg == \"-b\" || arg == \"-c\" || arg == \"-W\" || arg == \"-L\" || arg == \"-R\" || arg == \"-D\" || arg == \"-S\" || arg == \"-E\")) || (command == \"ping\" && (arg == \"-I\" || arg == \"-S\")) || (command == \"nc\" && arg == \"-s\") || (command == \"telnet\" && arg == \"-l\") {\n \t\t\ti++\n \t\t\tcontinue\n"
+        }
+      }
+    }
+  ]
+}

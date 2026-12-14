@@ -13,6 +13,12 @@ func TestInitContactsRemoteHost(t *testing.T) {
 		command string
 		remote  bool
 	}{
+		{"ssh -S /tmp/ctl example.com", true},
+		{"ssh -E /tmp/ssh.log example.com", true},
+		{"ping -S 127.0.0.1 example.com", true},
+		{"ssh -S /tmp/ctl localhost", false},
+		{"ssh -E /tmp/ssh.log 127.0.0.1", false},
+		{"ping -S 127.0.0.1 localhost", false},
 		{"ssh -o ControlPath=/tmp/sock example.com", true},
 		{"ssh -o BatchMode=yes localhost", false},
 		{"ssh -p 2222 example.com", true},

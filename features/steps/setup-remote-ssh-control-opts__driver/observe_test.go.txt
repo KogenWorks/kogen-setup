@@ -1,0 +1,15 @@
+package setup
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestSetupRemoteSSHControlOptsAcceptance(t *testing.T) {
+	args := os.Args
+	if len(args) < 3 || args[len(args)-2] != "--" {
+		t.Fatalf("TestSetupRemoteSSHControlOptsAcceptance in ./setup: got %q, want one command after --", args)
+	}
+	fmt.Printf("remote-host=%t\n", initContactsRemoteHost(args[len(args)-1]))
+}
