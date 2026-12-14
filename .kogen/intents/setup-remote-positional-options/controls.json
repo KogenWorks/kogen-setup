@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_remote_host.go": {
+        "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -112,7 +112,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\tcase \"ping\", \"nc\", \"telnet\", \"ssh\":\n-\t\t\tif initRemotePositional(args) {\n+\t\t\tif initRemotePositional(words[0], args) {\n \t\t\t\treturn true\n \t\t\t}\n \t\t}\n@@ -396,8 +396,13 @@\n }\n \n // initRemotePositional checks the first positional argument that is not purely numeric.\n-func initRemotePositional(args []string) bool {\n-\tfor _, arg := range args {\n+func initRemotePositional(command string, args []string) bool {\n+\tfor i := 0; i < len(args); i++ {\n+\t\targ := args[i]\n+\t\tif initPositionalOptionTakesValue(command, arg) {\n+\t\t\ti++\n+\t\t\tcontinue\n+\t\t}\n \t\tif arg == \"\" || strings.HasPrefix(arg, \"-\") || strings.Trim(arg, \"0123456789\") == \"\" {\n \t\t\tcontinue\n \t\t}\n@@ -411,3 +416,17 @@\n \t}\n \treturn false\n }\n+\n+func initPositionalOptionTakesValue(command, option string) bool {\n+\tswitch command {\n+\tcase \"ssh\":\n+\t\treturn option == \"-i\" || option == \"-F\" || option == \"-l\"\n+\tcase \"ping\":\n+\t\treturn option == \"-I\"\n+\tcase \"nc\":\n+\t\treturn option == \"-s\"\n+\tcase \"telnet\":\n+\t\treturn option == \"-l\"\n+\t}\n+\treturn false\n+}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "identity-is-positional",
+      "scenario": "SSH identity filename before a loopback destination",
+      "step": "Then setup-remote-positional-options: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -420,7 +420,7 @@\n func initPositionalOptionTakesValue(command, option string) bool {\n \tswitch command {\n \tcase \"ssh\":\n-\t\treturn option == \"-i\" || option == \"-F\" || option == \"-l\"\n+\t\treturn option == \"-F\" || option == \"-l\"\n \tcase \"ping\":\n \t\treturn option == \"-I\"\n \tcase \"nc\":\n"
+        }
+      }
+    },
+    {
+      "name": "config-is-positional",
+      "scenario": "SSH config path before a remote destination",
+      "step": "Then setup-remote-positional-options: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -420,7 +420,7 @@\n func initPositionalOptionTakesValue(command, option string) bool {\n \tswitch command {\n \tcase \"ssh\":\n-\t\treturn option == \"-i\" || option == \"-F\" || option == \"-l\"\n+\t\treturn option == \"-i\" || option == \"-l\"\n \tcase \"ping\":\n \t\treturn option == \"-I\"\n \tcase \"nc\":\n"
+        }
+      }
+    },
+    {
+      "name": "ssh-user-is-positional",
+      "scenario": "SSH login name before a remote destination",
+      "step": "Then setup-remote-positional-options: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -420,7 +420,7 @@\n func initPositionalOptionTakesValue(command, option string) bool {\n \tswitch command {\n \tcase \"ssh\":\n-\t\treturn option == \"-i\" || option == \"-F\" || option == \"-l\"\n+\t\treturn option == \"-i\" || option == \"-F\"\n \tcase \"ping\":\n \t\treturn option == \"-I\"\n \tcase \"nc\":\n"
+        }
+      }
+    },
+    {
+      "name": "ping-interface-is-positional",
+      "scenario": "Ping interface option before a remote destination",
+      "step": "Then setup-remote-positional-options: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -422,7 +422,7 @@\n \tcase \"ssh\":\n \t\treturn option == \"-i\" || option == \"-F\" || option == \"-l\"\n \tcase \"ping\":\n-\t\treturn option == \"-I\"\n+\t\treturn false\n \tcase \"nc\":\n \t\treturn option == \"-s\"\n \tcase \"telnet\":\n"
+        }
+      }
+    },
+    {
+      "name": "nc-source-is-positional",
+      "scenario": "Nc source address before a loopback destination",
+      "step": "Then setup-remote-positional-options: the remote-host result is false",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -424,7 +424,7 @@\n \tcase \"ping\":\n \t\treturn option == \"-I\"\n \tcase \"nc\":\n-\t\treturn option == \"-s\"\n+\t\treturn false\n \tcase \"telnet\":\n \t\treturn option == \"-l\"\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "telnet-user-is-positional",
+      "scenario": "Telnet login name before a remote destination",
+      "step": "Then setup-remote-positional-options: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -426,7 +426,7 @@\n \tcase \"nc\":\n \t\treturn option == \"-s\"\n \tcase \"telnet\":\n-\t\treturn option == \"-l\"\n-\t}\n-\treturn false\n-}\n+\t\treturn false\n+\t}\n+\treturn false\n+}\n"
+        }
+      }
+    },
+    {
+      "name": "verbose-option-consumes-destination",
+      "scenario": "Value-less SSH option leaves the host visible",
+      "step": "Then setup-remote-positional-options: the remote-host result is true",
+      "files": {
+        "setup/init_remote_host.go": {
+          "patch": "--- a/setup/init_remote_host.go\n+++ b/setup/init_remote_host.go\n@@ -420,7 +420,7 @@\n func initPositionalOptionTakesValue(command, option string) bool {\n \tswitch command {\n \tcase \"ssh\":\n-\t\treturn option == \"-i\" || option == \"-F\" || option == \"-l\"\n+\t\treturn option == \"-v\" || option == \"-i\" || option == \"-F\" || option == \"-l\"\n \tcase \"ping\":\n \t\treturn option == \"-I\"\n \tcase \"nc\":\n"
+        }
+      }
+    }
+  ]
+}

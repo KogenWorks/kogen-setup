@@ -13,6 +13,19 @@ func TestInitContactsRemoteHost(t *testing.T) {
 		command string
 		remote  bool
 	}{
+		{"ssh -i /path/to/key user@example.com", true},
+		{"ssh -F /tmp/ssh_config example.com", true},
+		{"ssh -l localhost example.com", true},
+		{"ping -I localhost example.com", true},
+		{"ssh -i keyfile localhost", false},
+		{"ssh -F /tmp/ssh_config localhost", false},
+		{"ping -I eth0 127.0.0.1", false},
+		{"nc -s 127.0.0.1 example.invalid 443", true},
+		{"nc -s 192.0.2.1 localhost 80", false},
+		{"telnet -l localhost example.invalid 23", true},
+		{"telnet -l user localhost 23", false},
+		{"ssh -v user@example.invalid", true},
+		{"telnet localhost 23", false},
 		{"GIT_TERMINAL_PROMPT=0 git fetch https://example.com/repo.git", true},
 		{"FOO=bar wget https://example.com/file", true},
 		{`A=1 B_2="a b" curl https://example.com/health`, true},

@@ -112,7 +112,7 @@ func initPartsContactRemoteHost(parts [][]string, remotes map[string]bool) bool 
 				}
 			}
 		case "ping", "nc", "telnet", "ssh":
-			if initRemotePositional(args) {
+			if initRemotePositional(words[0], args) {
 				return true
 			}
 		}
@@ -396,8 +396,13 @@ func initGitRepository(action string, args []string) string {
 }
 
 // initRemotePositional checks the first positional argument that is not purely numeric.
-func initRemotePositional(args []string) bool {
-	for _, arg := range args {
+func initRemotePositional(command string, args []string) bool {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if (command == "ssh" && (arg == "-i" || arg == "-F" || arg == "-l")) || (command == "ping" && arg == "-I") || (command == "nc" && arg == "-s") || (command == "telnet" && arg == "-l") {
+			i++
+			continue
+		}
 		if arg == "" || strings.HasPrefix(arg, "-") || strings.Trim(arg, "0123456789") == "" {
 			continue
 		}
