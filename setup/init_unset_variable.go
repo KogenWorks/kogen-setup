@@ -115,12 +115,22 @@ func initUnsetVariables(command string, env []string) []string {
 						for j < len(command) && isSpace(command[j]) && command[j] != '\n' {
 							j++
 						}
+						var quote byte
+						if j < len(command) && (command[j] == '\'' || command[j] == '"') {
+							quote = command[j]
+							j++
+						}
 						n := name(j)
-						if n == "" || j+len(n) < len(command) && !isSpace(command[j+len(n)]) && command[j+len(n)] != ';' && command[j+len(n)] != '&' && command[j+len(n)] != '|' && command[j+len(n)] != ')' && command[j+len(n)] != '<' && command[j+len(n)] != '>' {
+						j += len(n)
+						if quote != 0 && j < len(command) && command[j] == quote {
+							j++
+						} else if quote != 0 {
+							break
+						}
+						if n == "" || j < len(command) && !isSpace(command[j]) && command[j] != ';' && command[j] != '&' && command[j] != '|' && command[j] != ')' && command[j] != '<' && command[j] != '>' {
 							break
 						}
 						unsetAssignments = append(unsetAssignments, assignment{n, depth, brace})
-						j += len(n)
 					}
 				}
 			}

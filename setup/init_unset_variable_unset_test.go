@@ -27,6 +27,18 @@ func TestInitUnsetVariablesUnsetCommand(t *testing.T) {
 		{"operand reference precedes clearing", "FOO=1; unset FOO $FOO; echo $BAR $FOO", []string{"BAR", "FOO"}},
 		{"redirection", "FOO=1; unset FOO>/dev/null; echo $FOO", []string{"FOO"}},
 		{"ordered once", "FOO=1; BAR=2; unset FOO BAR; echo $BAR $FOO $BAR", []string{"BAR", "FOO"}},
+		{"plain double quoted", `FOO=1; unset "FOO"; echo $FOO`, []string{"FOO"}},
+		{"plain single quoted", `FOO=1; unset 'FOO'; echo $FOO`, []string{"FOO"}},
+		{"variable mode double quoted", `FOO=1; unset -v "FOO"; echo $FOO`, []string{"FOO"}},
+		{"variable mode single quoted", `FOO=1; unset -v 'FOO'; echo $FOO`, []string{"FOO"}},
+		{"end of options double quoted", `FOO=1; unset -- "FOO"; echo $FOO`, []string{"FOO"}},
+		{"end of options single quoted", `FOO=1; unset -- 'FOO'; echo $FOO`, []string{"FOO"}},
+		{"multiple quoted with modifiers", `FOO=1; BAR=2; unset -v -- "FOO" 'BAR'; echo $BAR $FOO`, []string{"BAR", "FOO"}},
+		{"function mode double quoted", `FOO=1; unset -f "FOO"; echo $FOO`, nil},
+		{"function mode single quoted", `FOO=1; unset -f 'FOO'; echo $FOO`, nil},
+		{"quoted argument", `FOO=1; BAR=2; echo unset "FOO"; unset "BAR"; echo $FOO $BAR`, []string{"BAR"}},
+		{"dynamic quoted operand", `BAR=FOO; FOO=1; REF=1; unset "$BAR"; unset "REF"; echo $FOO $BAR $REF`, []string{"REF"}},
+		{"invalid quoted operand", `BAD=1; REF=1; unset "1BAD"; unset "REF"; echo $BAD $REF`, []string{"REF"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

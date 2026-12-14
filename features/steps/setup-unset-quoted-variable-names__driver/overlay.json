@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "setup/unset_quoted_variable_names_acceptance_test.go": "features/steps/setup-unset-quoted-variable-names__driver/scan_test.go.txt"
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_unset_variable.go": {
+        "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -115,12 +115,28 @@\n \t\t\t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\t\t\tj++\n \t\t\t\t\t\t}\n-\t\t\t\t\t\tn := name(j)\n-\t\t\t\t\t\tif n == \"\" || j+len(n) < len(command) && !isSpace(command[j+len(n)]) && command[j+len(n)] != ';' && command[j+len(n)] != '&' && command[j+len(n)] != '|' && command[j+len(n)] != ')' && command[j+len(n)] != '<' && command[j+len(n)] != '>' {\n+\t\t\t\t\t\tstart := j\n+\t\t\t\t\t\tvar quote byte\n+\t\t\t\t\t\tif start < len(command) && (command[start] == '\\'' || command[start] == '\"') {\n+\t\t\t\t\t\t\tquote = command[start]\n+\t\t\t\t\t\t\tstart++\n+\t\t\t\t\t\t}\n+\t\t\t\t\t\tn := name(start)\n+\t\t\t\t\t\tif n == \"\" {\n \t\t\t\t\t\t\tbreak\n \t\t\t\t\t\t}\n+\t\t\t\t\t\tend := start + len(n)\n+\t\t\t\t\t\tif quote != 0 {\n+\t\t\t\t\t\t\tif end == len(command) || command[end] != quote {\n+\t\t\t\t\t\t\t\tbreak\n+\t\t\t\t\t\t\t}\n+\t\t\t\t\t\t\tend++\n+\t\t\t\t\t\t}\n+\t\t\t\t\t\tif end < len(command) && !isSpace(command[end]) && command[end] != ';' && command[end] != '&' && command[end] != '|' && command[end] != ')' && command[end] != '<' && command[end] != '>' {\n+\t\t\t\t\t\t\tbreak\n+\t\t\t\t\t\t}\n \t\t\t\t\t\tunsetAssignments = append(unsetAssignments, assignment{n, depth, brace})\n-\t\t\t\t\t\tj += len(n)\n+\t\t\t\t\t\tj = end\n \t\t\t\t\t}\n \t\t\t\t}\n \t\t\t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Only bare operands are recognized",
+      "scenario": "Plain unset clears a double-quoted name",
+      "step": "Then setup-unset-quoted-variable-names: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -115,28 +115,12 @@\n \t\t\t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\t\t\tj++\n \t\t\t\t\t\t}\n-\t\t\t\t\t\tstart := j\n-\t\t\t\t\t\tvar quote byte\n-\t\t\t\t\t\tif start < len(command) && (command[start] == '\\'' || command[start] == '\"') {\n-\t\t\t\t\t\t\tquote = command[start]\n-\t\t\t\t\t\t\tstart++\n-\t\t\t\t\t\t}\n-\t\t\t\t\t\tn := name(start)\n-\t\t\t\t\t\tif n == \"\" {\n-\t\t\t\t\t\t\tbreak\n-\t\t\t\t\t\t}\n-\t\t\t\t\t\tend := start + len(n)\n-\t\t\t\t\t\tif quote != 0 {\n-\t\t\t\t\t\t\tif end == len(command) || command[end] != quote {\n-\t\t\t\t\t\t\t\tbreak\n-\t\t\t\t\t\t\t}\n-\t\t\t\t\t\t\tend++\n-\t\t\t\t\t\t}\n-\t\t\t\t\t\tif end < len(command) && !isSpace(command[end]) && command[end] != ';' && command[end] != '&' && command[end] != '|' && command[end] != ')' && command[end] != '<' && command[end] != '>' {\n+\t\t\t\t\t\tn := name(j)\n+\t\t\t\t\t\tif n == \"\" || j+len(n) < len(command) && !isSpace(command[j+len(n)]) && command[j+len(n)] != ';' && command[j+len(n)] != '&' && command[j+len(n)] != '|' && command[j+len(n)] != ')' && command[j+len(n)] != '<' && command[j+len(n)] != '>' {\n \t\t\t\t\t\t\tbreak\n \t\t\t\t\t\t}\n \t\t\t\t\t\tunsetAssignments = append(unsetAssignments, assignment{n, depth, brace})\n-\t\t\t\t\t\tj = end\n+\t\t\t\t\t\tj += len(n)\n \t\t\t\t\t}\n \t\t\t\t}\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Variable mode rejects quoted operands",
+      "scenario": "Variable mode clears a double-quoted name",
+      "step": "Then setup-unset-quoted-variable-names: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -100,8 +100,10 @@\n \t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\tj++\n \t\t\t\t}\n+\t\t\t\tbareOnly := false\n \t\t\t\tfunctionMode := j+2 <= len(command) && command[j:j+2] == \"-f\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';')\n \t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"-v\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';') {\n+\t\t\t\t\tbareOnly = true\n \t\t\t\t\tj += 2\n \t\t\t\t}\n \t\t\t\tif !functionMode {\n@@ -118,6 +120,9 @@\n \t\t\t\t\t\tstart := j\n \t\t\t\t\t\tvar quote byte\n \t\t\t\t\t\tif start < len(command) && (command[start] == '\\'' || command[start] == '\"') {\n+\t\t\t\t\t\t\tif bareOnly {\n+\t\t\t\t\t\t\t\tbreak\n+\t\t\t\t\t\t\t}\n \t\t\t\t\t\t\tquote = command[start]\n \t\t\t\t\t\t\tstart++\n \t\t\t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "End of options rejects quoted operands",
+      "scenario": "End of options allows a single-quoted name",
+      "step": "Then setup-unset-quoted-variable-names: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -100,6 +100,7 @@\n \t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\tj++\n \t\t\t\t}\n+\t\t\t\tbareOnly := false\n \t\t\t\tfunctionMode := j+2 <= len(command) && command[j:j+2] == \"-f\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';')\n \t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"-v\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';') {\n \t\t\t\t\tj += 2\n@@ -109,6 +110,7 @@\n \t\t\t\t\t\tj++\n \t\t\t\t\t}\n \t\t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"--\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';' || command[j+2] == '&' || command[j+2] == '|' || command[j+2] == ')' || command[j+2] == '<' || command[j+2] == '>') {\n+\t\t\t\t\t\tbareOnly = true\n \t\t\t\t\t\tj += 2\n \t\t\t\t\t}\n \t\t\t\t\tfor j < len(command) {\n@@ -118,6 +120,9 @@\n \t\t\t\t\t\tstart := j\n \t\t\t\t\t\tvar quote byte\n \t\t\t\t\t\tif start < len(command) && (command[start] == '\\'' || command[start] == '\"') {\n+\t\t\t\t\t\t\tif bareOnly {\n+\t\t\t\t\t\t\t\tbreak\n+\t\t\t\t\t\t\t}\n \t\t\t\t\t\t\tquote = command[start]\n \t\t\t\t\t\t\tstart++\n \t\t\t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Function mode clears quoted variables",
+      "scenario": "Function mode preserves the double-quoted variable",
+      "step": "Then setup-unset-quoted-variable-names: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -104,7 +104,10 @@\n \t\t\t\tif j+2 <= len(command) && command[j:j+2] == \"-v\" && (j+2 == len(command) || isSpace(command[j+2]) || command[j+2] == ';') {\n \t\t\t\t\tj += 2\n \t\t\t\t}\n-\t\t\t\tif !functionMode {\n+\t\t\t\tif functionMode {\n+\t\t\t\t\tj += 2\n+\t\t\t\t}\n+\t\t\t\t{\n \t\t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\t\tj++\n \t\t\t\t\t}\n@@ -122,7 +125,7 @@\n \t\t\t\t\t\t\tstart++\n \t\t\t\t\t\t}\n \t\t\t\t\t\tn := name(start)\n-\t\t\t\t\t\tif n == \"\" {\n+\t\t\t\t\t\tif n == \"\" || functionMode && quote == 0 {\n \t\t\t\t\t\t\tbreak\n \t\t\t\t\t\t}\n \t\t\t\t\t\tend := start + len(n)\n"
+        }
+      }
+    },
+    {
+      "name": "Unset is recognized in argument position",
+      "scenario": "Another command's quoted argument does not clear a variable",
+      "step": "Then setup-unset-quoted-variable-names: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -95,7 +95,7 @@\n \t\t\tdeclaration = false\n \t\t}\n \t\tif atBoundary && !double {\n-\t\t\tif commandPosition && brace == commandBrace && len(command)-i >= 6 && command[i:i+5] == \"unset\" && isSpace(command[i+5]) {\n+\t\t\tif brace == commandBrace && len(command)-i >= 6 && command[i:i+5] == \"unset\" && isSpace(command[i+5]) {\n \t\t\t\tj := i + 5\n \t\t\t\tfor j < len(command) && isSpace(command[j]) && command[j] != '\\n' {\n \t\t\t\t\tj++\n"
+        }
+      }
+    },
+    {
+      "name": "Dynamic operand is mistaken for a literal variable",
+      "scenario": "A dynamic quoted operand does not clear a literal variable",
+      "step": "Then setup-unset-quoted-variable-names: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -120,6 +120,9 @@\n \t\t\t\t\t\tif start < len(command) && (command[start] == '\\'' || command[start] == '\"') {\n \t\t\t\t\t\t\tquote = command[start]\n \t\t\t\t\t\t\tstart++\n+\t\t\t\t\t\t\tif start < len(command) && command[start] == '$' {\n+\t\t\t\t\t\t\t\tstart++\n+\t\t\t\t\t\t\t}\n \t\t\t\t\t\t}\n \t\t\t\t\t\tn := name(start)\n \t\t\t\t\t\tif n == \"\" {\n"
+        }
+      }
+    },
+    {
+      "name": "Leading digit is discarded from an invalid name",
+      "scenario": "An invalid quoted operand does not clear a variable",
+      "step": "Then setup-unset-quoted-variable-names: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -120,6 +120,9 @@\n \t\t\t\t\t\tif start < len(command) && (command[start] == '\\'' || command[start] == '\"') {\n \t\t\t\t\t\t\tquote = command[start]\n \t\t\t\t\t\t\tstart++\n+\t\t\t\t\t\t\tif start < len(command) && command[start] >= '0' && command[start] <= '9' {\n+\t\t\t\t\t\t\t\tstart++\n+\t\t\t\t\t\t\t}\n \t\t\t\t\t\t}\n \t\t\t\t\t\tn := name(start)\n \t\t\t\t\t\tif n == \"\" {\n"
+        }
+      }
+    }
+  ]
+}
