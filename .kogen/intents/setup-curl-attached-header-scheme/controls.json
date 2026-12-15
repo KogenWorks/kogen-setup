@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -167,13 +167,20 @@\n \t\tif environmentValue.MatchString(trimmed) {\n \t\t\tcontinue\n \t\t}\n+\t\tisAuthorization := func(name string) bool {\n+\t\t\treturn strings.EqualFold(name, \"Authorization\") || strings.EqualFold(name, \"Proxy-Authorization\")\n+\t\t}\n \t\theader := trimmed\n \t\theaderStart := strings.Index(text, trimmed)\n-\t\tproxyUnquoted := false\n-\t\tif eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n+\t\tescapedSpace, unquotedAuthOption := false, false\n+\t\tif curl && len(text) > 3 && strings.HasPrefix(text, \"-H\") && (text[2] == '\\'' || text[2] == '\"') && isAuthorization(strings.SplitN(text[3:], \":\", 2)[0]) {\n+\t\t\theaderStart = 3\n+\t\t\theader = strings.TrimRight(text[headerStart:], \"\\\"'\")\n+\t\t} else if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n-\t\t\tproxyUnquoted = text[:eq] == \"--proxy-header\" && !quoted\n-\t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || proxyUnquoted || (strings.HasPrefix(text, \"--\") && quoted) {\n+\t\t\tescapedSpace = text[:eq] == \"--proxy-header\" && !quoted\n+\t\t\tunquotedAuthOption = curl && !quoted && (text[:eq] == \"--header\" || text[:eq] == \"-H\")\n+\t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || escapedSpace || (strings.HasPrefix(text, \"--\") && quoted) {\n \t\t\t\theaderStart = eq + 1\n \t\t\t\tif quoted {\n \t\t\t\t\theaderStart++\n@@ -184,9 +191,11 @@\n \t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n \t\t// an assignment or flag whose whole value follows the \"=\".\n \t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n+\t\t\tauthorization := isAuthorization(header[:colon])\n+\t\t\tescapedSpace = escapedSpace || authorization && unquotedAuthOption\n \t\t\toffset := headerStart + colon + 1\n \t\t\tfor offset < len(text) {\n-\t\t\t\tif proxyUnquoted && text[offset] == '\\\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\\t') {\n+\t\t\t\tif escapedSpace && text[offset] == '\\\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\\t') {\n \t\t\t\t\toffset += 2\n \t\t\t\t} else if text[offset] == ' ' || text[offset] == '\\t' {\n \t\t\t\t\toffset++\n@@ -194,10 +203,10 @@\n \t\t\t\t\tbreak\n \t\t\t\t}\n \t\t\t}\n-\t\t\tif strings.EqualFold(header[:colon], \"Authorization\") || strings.EqualFold(header[:colon], \"Proxy-Authorization\") {\n+\t\t\tif authorization {\n \t\t\t\tend := offset\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n-\t\t\t\t\tif proxyUnquoted && text[end] == '\\\\' && end+1 < len(text) && (text[end+1] == ' ' || text[end+1] == '\\t') {\n+\t\t\t\t\tif escapedSpace && text[end] == '\\\\' && end+1 < len(text) && (text[end+1] == ' ' || text[end+1] == '\\t') {\n \t\t\t\t\t\tbreak\n \t\t\t\t\t}\n \t\t\t\t\tend++\n@@ -205,7 +214,7 @@\n \t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) {\n-\t\t\t\t\t\tif proxyUnquoted && text[offset] == '\\\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\\t') {\n+\t\t\t\t\t\tif escapedSpace && text[offset] == '\\\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\\t') {\n \t\t\t\t\t\t\toffset += 2\n \t\t\t\t\t\t} else if text[offset] == ' ' || text[offset] == '\\t' {\n \t\t\t\t\t\t\toffset++\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Strip schemes from attached Authorization headers",
+      "scenario": "Redact only the credential in curl authorization headers",
+      "step": "Then setup-curl-attached-header-scheme: the scanner returns the expected command and detection flag for each curl example",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -173,7 +173,7 @@\n \t\theader := trimmed\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tescapedSpace, unquotedAuthOption := false, false\n-\t\tif curl && len(text) > 3 && strings.HasPrefix(text, \"-H\") && (text[2] == '\\'' || text[2] == '\"') && isAuthorization(strings.SplitN(text[3:], \":\", 2)[0]) {\n+\t\tif curl && len(text) > 3 && strings.HasPrefix(text, \"-H\") && (text[2] == '\\'' || text[2] == '\"') && strings.EqualFold(strings.SplitN(text[3:], \":\", 2)[0], \"Proxy-Authorization\") {\n \t\t\theaderStart = 3\n \t\t\theader = strings.TrimRight(text[headerStart:], \"\\\"'\")\n \t\t} else if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n"
+        }
+      }
+    },
+    {
+      "name": "Strip schemes from attached Proxy-Authorization headers",
+      "scenario": "Redact only the credential in curl authorization headers",
+      "step": "Then setup-curl-attached-header-scheme: the scanner returns the expected command and detection flag for each curl example",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -173,7 +173,7 @@\n \t\theader := trimmed\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tescapedSpace, unquotedAuthOption := false, false\n-\t\tif curl && len(text) > 3 && strings.HasPrefix(text, \"-H\") && (text[2] == '\\'' || text[2] == '\"') && isAuthorization(strings.SplitN(text[3:], \":\", 2)[0]) {\n+\t\tif curl && len(text) > 3 && strings.HasPrefix(text, \"-H\") && (text[2] == '\\'' || text[2] == '\"') && strings.EqualFold(strings.SplitN(text[3:], \":\", 2)[0], \"Authorization\") {\n \t\t\theaderStart = 3\n \t\t\theader = strings.TrimRight(text[headerStart:], \"\\\"'\")\n \t\t} else if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n"
+        }
+      }
+    },
+    {
+      "name": "Strip the scheme with escaped spaces in --header=",
+      "scenario": "Redact only the credential in curl authorization headers",
+      "step": "Then setup-curl-attached-header-scheme: the scanner returns the expected command and detection flag for each curl example",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -179,7 +179,7 @@\n \t\t} else if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n \t\t\tescapedSpace = text[:eq] == \"--proxy-header\" && !quoted\n-\t\t\tunquotedAuthOption = curl && !quoted && (text[:eq] == \"--header\" || text[:eq] == \"-H\")\n+\t\t\tunquotedAuthOption = curl && !quoted && text[:eq] == \"-H\"\n \t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || escapedSpace || (strings.HasPrefix(text, \"--\") && quoted) {\n \t\t\t\theaderStart = eq + 1\n \t\t\t\tif quoted {\n"
+        }
+      }
+    },
+    {
+      "name": "Strip the scheme with escaped spaces in -H=",
+      "scenario": "Redact only the credential in curl authorization headers",
+      "step": "Then setup-curl-attached-header-scheme: the scanner returns the expected command and detection flag for each curl example",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -179,7 +179,7 @@\n \t\t} else if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n \t\t\tescapedSpace = text[:eq] == \"--proxy-header\" && !quoted\n-\t\t\tunquotedAuthOption = curl && !quoted && (text[:eq] == \"--header\" || text[:eq] == \"-H\")\n+\t\t\tunquotedAuthOption = curl && !quoted && text[:eq] == \"--header\"\n \t\t\tif text[:eq] == \"--header\" || text[:eq] == \"-H\" || escapedSpace || (strings.HasPrefix(text, \"--\") && quoted) {\n \t\t\t\theaderStart = eq + 1\n \t\t\t\tif quoted {\n"
+        }
+      }
+    },
+    {
+      "name": "Strip the scheme in a separate quoted header argument",
+      "scenario": "Redact only the credential in curl authorization headers",
+      "step": "Then setup-curl-attached-header-scheme: the scanner returns the expected command and detection flag for each curl example",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -203,7 +203,7 @@\n \t\t\t\t\tbreak\n \t\t\t\t}\n \t\t\t}\n-\t\t\tif authorization {\n+\t\t\tif authorization && headerStart > 1 {\n \t\t\t\tend := offset\n \t\t\t\tfor end < len(text) && text[end] != ' ' && text[end] != '\\t' {\n \t\t\t\t\tif escapedSpace && text[end] == '\\\\' && end+1 < len(text) && (text[end+1] == ' ' || text[end+1] == '\\t') {\n"
+        }
+      }
+    },
+    {
+      "name": "Strip the escaped separator and scheme in --proxy-header=",
+      "scenario": "Redact only the credential in curl authorization headers",
+      "step": "Then setup-curl-attached-header-scheme: the scanner returns the expected command and detection flag for each curl example",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -192,7 +192,7 @@\n \t\t// an assignment or flag whose whole value follows the \"=\".\n \t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n \t\t\tauthorization := isAuthorization(header[:colon])\n-\t\t\tescapedSpace = escapedSpace || authorization && unquotedAuthOption\n+\t\t\tescapedSpace = authorization && unquotedAuthOption\n \t\t\toffset := headerStart + colon + 1\n \t\t\tfor offset < len(text) {\n \t\t\t\tif escapedSpace && text[offset] == '\\\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\\t') {\n"
+        }
+      }
+    },
+    {
+      "name": "Redact the non-secret Accept header",
+      "scenario": "Redact only the credential in curl authorization headers",
+      "step": "Then setup-curl-attached-header-scheme: the scanner returns the expected command and detection flag for each curl example",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -190,7 +190,7 @@\n \t\t}\n \t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n \t\t// an assignment or flag whose whole value follows the \"=\".\n-\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n+\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && (isName(header[:colon]) || strings.EqualFold(header[:colon], \"Accept\")) {\n \t\t\tauthorization := isAuthorization(header[:colon])\n \t\t\tescapedSpace = escapedSpace || authorization && unquotedAuthOption\n \t\t\toffset := headerStart + colon + 1\n"
+        }
+      }
+    }
+  ]
+}

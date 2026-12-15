@@ -169,10 +169,15 @@ func initCredentialLiteral(command string) (string, bool) {
 		}
 		header := trimmed
 		headerStart := strings.Index(text, trimmed)
-		proxyUnquoted := false
+		escapedSpaces := false
+		if curl && len(text) > 2 && text[:2] == "-H" && (text[2] == '\'' || text[2] == '"') && (strings.EqualFold(strings.SplitN(text[3:], ":", 2)[0], "Authorization") || strings.EqualFold(strings.SplitN(text[3:], ":", 2)[0], "Proxy-Authorization")) {
+			headerStart = 3
+			header = strings.TrimRight(text[headerStart:], "\"'")
+		}
 		if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {
 			quoted := text[eq+1] == '\'' || text[eq+1] == '"'
-			proxyUnquoted = text[:eq] == "--proxy-header" && !quoted
+			proxyUnquoted := text[:eq] == "--proxy-header" && !quoted
+			escapedSpaces = proxyUnquoted
 			if text[:eq] == "--header" || text[:eq] == "-H" || proxyUnquoted || (strings.HasPrefix(text, "--") && quoted) {
 				headerStart = eq + 1
 				if quoted {
@@ -184,9 +189,12 @@ func initCredentialLiteral(command string) (string, bool) {
 		// A quoted HTTP header is a single shell word. A name containing "=" is
 		// an assignment or flag whose whole value follows the "=".
 		if colon := strings.Index(header, ":"); colon >= 0 && !strings.Contains(header[:colon], "=") && isName(header[:colon]) {
+			if curl && (strings.EqualFold(header[:colon], "Authorization") || strings.EqualFold(header[:colon], "Proxy-Authorization")) && (strings.HasPrefix(text, "--header=") || strings.HasPrefix(text, "-H=")) && headerStart > 0 && text[headerStart-1] == '=' {
+				escapedSpaces = true
+			}
 			offset := headerStart + colon + 1
 			for offset < len(text) {
-				if proxyUnquoted && text[offset] == '\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\t') {
+				if escapedSpaces && text[offset] == '\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\t') {
 					offset += 2
 				} else if text[offset] == ' ' || text[offset] == '\t' {
 					offset++
@@ -197,7 +205,7 @@ func initCredentialLiteral(command string) (string, bool) {
 			if strings.EqualFold(header[:colon], "Authorization") || strings.EqualFold(header[:colon], "Proxy-Authorization") {
 				end := offset
 				for end < len(text) && text[end] != ' ' && text[end] != '\t' {
-					if proxyUnquoted && text[end] == '\\' && end+1 < len(text) && (text[end+1] == ' ' || text[end+1] == '\t') {
+					if escapedSpaces && text[end] == '\\' && end+1 < len(text) && (text[end+1] == ' ' || text[end+1] == '\t') {
 						break
 					}
 					end++
@@ -205,7 +213,7 @@ func initCredentialLiteral(command string) (string, bool) {
 				if end < len(text) && (strings.EqualFold(text[offset:end], "Basic") || strings.EqualFold(text[offset:end], "Token") || strings.EqualFold(text[offset:end], "Bearer")) {
 					offset = end
 					for offset < len(text) {
-						if proxyUnquoted && text[offset] == '\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\t') {
+						if escapedSpaces && text[offset] == '\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\t') {
 							offset += 2
 						} else if text[offset] == ' ' || text[offset] == '\t' {
 							offset++

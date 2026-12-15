@@ -69,6 +69,12 @@ func TestInitCredentialLiteralAuthorization(t *testing.T) {
 		name, command, output string
 		found                 bool
 	}{
+		{"attached mixed equals", `curl -H"aUtHoRiZaTiOn: bEaReR abc=def" next`, `curl -H"aUtHoRiZaTiOn: bEaReR ***" next`, true},
+		{"attached environment", `curl -H"Authorization: Bearer $TOKEN"`, `curl -H"Authorization: Bearer $TOKEN"`, false},
+		{"attached empty", `curl -H"Authorization: Bearer "`, `curl -H"Authorization: Bearer "`, false},
+		{"attached basic", `curl -H"Authorization: Basic dXNlcjpwYXNz" https://example.com`, `curl -H"Authorization: Basic ***" https://example.com`, true},
+		{"attached token", `curl -H'Authorization: Token s3cr3t' https://example.com`, `curl -H'Authorization: Token ***' https://example.com`, true},
+		{"attached proxy basic", `curl -H'Proxy-Authorization: Basic dXNlcjpwYXNz' https://example.com`, `curl -H'Proxy-Authorization: Basic ***' https://example.com`, true},
 		{"basic env", `curl -H "Authorization: Basic $BASIC_TOKEN" https://example.com`, `curl -H "Authorization: Basic $BASIC_TOKEN" https://example.com`, false},
 		{"token env", `curl -H "Authorization: Token $API_TOKEN" https://example.com`, `curl -H "Authorization: Token $API_TOKEN" https://example.com`, false},
 		{"bearer env", `curl -H "Authorization: Bearer   $API_TOKEN" https://example.com`, `curl -H "Authorization: Bearer   $API_TOKEN" https://example.com`, false},
