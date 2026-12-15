@@ -223,3 +223,30 @@ func TestInitRefusesUnsetVariablesInCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestInitUnsetVariablesSubshellScope(t *testing.T) {
+	cases := []struct {
+		name    string
+		command string
+		env     []string
+		want    []string
+	}{
+		{"assignment", "(FOO=1); echo $FOO", nil, []string{"FOO"}},
+		{"inner read", "(FOO=1; echo $FOO); echo $FOO", nil, []string{"FOO"}},
+		{"substitution", "$(FOO=1); echo $FOO", nil, []string{"FOO"}},
+		{"outer environment", "(unset FOO); echo $FOO", []string{"FOO=1"}, nil},
+		{"local assignment", "(FOO=1; echo $FOO)", nil, nil},
+		{"local unset", "(unset FOO; echo $FOO)", []string{"FOO=1"}, []string{"FOO"}},
+		{"nested scopes and order", "(FOO=1; (unset FOO; echo $FOO $BAR); echo $FOO); echo $BAR $FOO", nil, []string{"FOO", "BAR"}},
+		{"inherited assignment", "FOO=1; (echo $FOO; (unset FOO); echo $FOO); echo $FOO", nil, nil},
+		{"default assignment", "(echo ${FOO:=x}); echo $FOO", nil, []string{"FOO"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := initUnsetVariables(tc.command, tc.env)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

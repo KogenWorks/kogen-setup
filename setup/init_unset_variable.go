@@ -1,6 +1,9 @@
 package setup
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // initUnsetVariables returns the variables command references that are neither set in env,
 // assigned earlier in the command, one of the shell's own, nor given a default, once each in
@@ -58,6 +61,7 @@ func initUnsetVariables(command string, env []string) []string {
 	var quotes []bool
 	var positions []bool
 	var declarations []bool
+	var sets []map[string]bool
 	commandBrace := 0
 	var commandBraces []int
 	for i := 0; i < len(command); i++ {
@@ -174,6 +178,8 @@ func initUnsetVariables(command string, env []string) []string {
 		case c == '"':
 			double = !double
 		case c == '(' && (!double || i > 0 && command[i-1] == '$'):
+			sets = append(sets, set)
+			set = maps.Clone(set)
 			positions = append(positions, commandPosition)
 			declarations = append(declarations, declaration)
 			declaration = false
@@ -184,6 +190,8 @@ func initUnsetVariables(command string, env []string) []string {
 			quotes = append(quotes, double)
 			double = false
 		case c == ')' && !double && depth > 0:
+			set = sets[len(sets)-1]
+			sets = sets[:len(sets)-1]
 			commandPosition = positions[len(positions)-1]
 			positions = positions[:len(positions)-1]
 			declaration = declarations[len(declarations)-1]

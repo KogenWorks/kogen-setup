@@ -1,0 +1,61 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_unset_variable.go": {
+        "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -1,6 +1,9 @@\n package setup\n \n-import \"slices\"\n+import (\n+\t\"maps\"\n+\t\"slices\"\n+)\n \n // initUnsetVariables returns the variables command references that are neither set in env,\n // assigned earlier in the command, one of the shell's own, nor given a default, once each in\n@@ -56,6 +59,7 @@\n \tdepth := 0\n \tbrace := 0\n \tvar quotes []bool\n+\tvar parentSets []map[string]bool\n \tvar positions []bool\n \tvar declarations []bool\n \tcommandBrace := 0\n@@ -180,6 +184,8 @@\n \t\t\tcommandBraces = append(commandBraces, commandBrace)\n \t\t\tcommandBrace = brace\n \t\t\tcommandPosition = true\n+\t\t\tparentSets = append(parentSets, set)\n+\t\t\tset = maps.Clone(set)\n \t\t\tdepth++\n \t\t\tquotes = append(quotes, double)\n \t\t\tdouble = false\n@@ -191,6 +197,8 @@\n \t\t\tcommandBrace = commandBraces[len(commandBraces)-1]\n \t\t\tcommandBraces = commandBraces[:len(commandBraces)-1]\n \t\t\tdepth--\n+\t\t\tset = parentSets[depth]\n+\t\t\tparentSets = parentSets[:depth]\n \t\t\tdouble = quotes[len(quotes)-1]\n \t\t\tquotes = quotes[:len(quotes)-1]\n \t\tcase c == '}' && brace > commandBrace:\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Leak subshell assignments",
+      "scenario": "A subshell assignment does not set the outer name",
+      "step": "Then setup-unset-var-subshell-scope: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -60,6 +60,7 @@\n \tbrace := 0\n \tvar quotes []bool\n \tvar parentSets []map[string]bool\n+\tvar substitutions []bool\n \tvar positions []bool\n \tvar declarations []bool\n \tcommandBrace := 0\n@@ -184,6 +185,7 @@\n \t\t\tcommandBraces = append(commandBraces, commandBrace)\n \t\t\tcommandBrace = brace\n \t\t\tcommandPosition = true\n+\t\t\tsubstitutions = append(substitutions, i > 0 && command[i-1] == '$')\n \t\t\tparentSets = append(parentSets, set)\n \t\t\tset = maps.Clone(set)\n \t\t\tdepth++\n@@ -197,6 +199,10 @@\n \t\t\tcommandBrace = commandBraces[len(commandBraces)-1]\n \t\t\tcommandBraces = commandBraces[:len(commandBraces)-1]\n \t\t\tdepth--\n+\t\t\tif !substitutions[depth] {\n+\t\t\t\tmaps.Copy(parentSets[depth], set)\n+\t\t\t}\n+\t\t\tsubstitutions = substitutions[:depth]\n \t\t\tset = parentSets[depth]\n \t\t\tparentSets = parentSets[:depth]\n \t\t\tdouble = quotes[len(quotes)-1]\n"
+        }
+      }
+    },
+    {
+      "name": "Leak command substitution assignments",
+      "scenario": "A command substitution assignment does not set the outer name",
+      "step": "Then setup-unset-var-subshell-scope: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -60,6 +60,7 @@\n \tbrace := 0\n \tvar quotes []bool\n \tvar parentSets []map[string]bool\n+\tvar substitutions []bool\n \tvar positions []bool\n \tvar declarations []bool\n \tcommandBrace := 0\n@@ -184,6 +185,7 @@\n \t\t\tcommandBraces = append(commandBraces, commandBrace)\n \t\t\tcommandBrace = brace\n \t\t\tcommandPosition = true\n+\t\t\tsubstitutions = append(substitutions, i > 0 && command[i-1] == '$')\n \t\t\tparentSets = append(parentSets, set)\n \t\t\tset = maps.Clone(set)\n \t\t\tdepth++\n@@ -197,6 +199,10 @@\n \t\t\tcommandBrace = commandBraces[len(commandBraces)-1]\n \t\t\tcommandBraces = commandBraces[:len(commandBraces)-1]\n \t\t\tdepth--\n+\t\t\tif substitutions[depth] {\n+\t\t\t\tmaps.Copy(parentSets[depth], set)\n+\t\t\t}\n+\t\t\tsubstitutions = substitutions[:depth]\n \t\t\tset = parentSets[depth]\n \t\t\tparentSets = parentSets[:depth]\n \t\t\tdouble = quotes[len(quotes)-1]\n"
+        }
+      }
+    },
+    {
+      "name": "Leak subshell unsets",
+      "scenario": "A subshell unset leaves the outer environment name set",
+      "step": "Then setup-unset-var-subshell-scope: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -197,6 +197,11 @@\n \t\t\tcommandBrace = commandBraces[len(commandBraces)-1]\n \t\t\tcommandBraces = commandBraces[:len(commandBraces)-1]\n \t\t\tdepth--\n+\t\t\tfor n := range parentSets[depth] {\n+\t\t\t\tif !set[n] {\n+\t\t\t\t\tdelete(parentSets[depth], n)\n+\t\t\t\t}\n+\t\t\t}\n \t\t\tset = parentSets[depth]\n \t\t\tparentSets = parentSets[:depth]\n \t\t\tdouble = quotes[len(quotes)-1]\n"
+        }
+      }
+    },
+    {
+      "name": "Ignore subshell assignments",
+      "scenario": "Within a subshell an assignment sets the name",
+      "step": "Then setup-unset-var-subshell-scope: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -77,7 +77,9 @@\n \t\tboundary = isSpace(c) || c == ';' || c == '&' || c == '|' || c == '(' || c == ')'\n \t\tif !double && boundary && !(c == '(' && i > 0 && command[i-1] == '$') {\n \t\t\tfor len(pending) > 0 && pending[len(pending)-1].depth == depth && pending[len(pending)-1].brace == brace {\n-\t\t\t\tset[pending[len(pending)-1].name] = true\n+\t\t\t\tif depth == 0 {\n+\t\t\t\t\tset[pending[len(pending)-1].name] = true\n+\t\t\t\t}\n \t\t\t\tpending = pending[:len(pending)-1]\n \t\t\t}\n \t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Ignore subshell unsets",
+      "scenario": "Within a subshell unset clears an inherited name",
+      "step": "Then setup-unset-var-subshell-scope: the scanner reports exactly these unset names:",
+      "files": {
+        "setup/init_unset_variable.go": {
+          "patch": "--- a/setup/init_unset_variable.go\n+++ b/setup/init_unset_variable.go\n@@ -90,7 +90,9 @@\n \t\t}\n \t\tif !double && brace == commandBrace && (c == ';' || c == '&' || c == '|' || c == '\\n' || c == ')') {\n \t\t\tfor len(unsetAssignments) > 0 && unsetAssignments[len(unsetAssignments)-1].depth == depth && unsetAssignments[len(unsetAssignments)-1].brace == brace {\n-\t\t\t\tdelete(set, unsetAssignments[len(unsetAssignments)-1].name)\n+\t\t\t\tif depth == 0 {\n+\t\t\t\t\tdelete(set, unsetAssignments[len(unsetAssignments)-1].name)\n+\t\t\t\t}\n \t\t\t\tunsetAssignments = unsetAssignments[:len(unsetAssignments)-1]\n \t\t\t}\n \t\t}\n"
+        }
+      }
+    }
+  ]
+}

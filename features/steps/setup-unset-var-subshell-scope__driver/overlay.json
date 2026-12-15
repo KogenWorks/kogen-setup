@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "setup/subshell_scope_observer_test.go": "features/steps/setup-unset-var-subshell-scope__driver/scan_test.go.txt"
+  }
+}

@@ -1,0 +1,27 @@
+package setup
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"testing"
+)
+
+func TestObserveSubshellScope(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 1 {
+		t.Fatalf("TestObserveSubshellScope: got %q, want one JSON input", args)
+	}
+	var input struct {
+		Command string
+		Env     []string
+	}
+	if err := json.Unmarshal([]byte(args[0]), &input); err != nil {
+		t.Fatalf("TestObserveSubshellScope: got %v, want valid JSON input", err)
+	}
+	out, err := json.Marshal(append([]string{}, initUnsetVariables(input.Command, input.Env)...))
+	if err != nil {
+		t.Fatalf("TestObserveSubshellScope: got %v, want a JSON array", err)
+	}
+	fmt.Printf("unset-variables=%s\n", out)
+}
