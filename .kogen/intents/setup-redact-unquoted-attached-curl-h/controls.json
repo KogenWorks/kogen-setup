@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -186,6 +186,16 @@\n \t\t\t\theader = strings.TrimRight(text[headerStart:], \"\\\"'\")\n \t\t\t}\n \t\t}\n+\t\tif curl && len(text) > 2 && strings.HasPrefix(text, \"-H\") && !strings.ContainsRune(\"='\\\"\", rune(text[2])) {\n+\t\t\tif colon := strings.IndexByte(text[2:], ':'); colon > 0 && !strings.Contains(text[2:2+colon], \"=\") {\n+\t\t\t\theaderStart = 2\n+\t\t\t\theader = text[2:]\n+\t\t\t\tescapedSpaces = true\n+\t\t\t\tif !isName(header[:colon]) {\n+\t\t\t\t\tcontinue\n+\t\t\t\t}\n+\t\t\t}\n+\t\t}\n \t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n \t\t// an assignment or flag whose whole value follows the \"=\".\n \t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "ordinary attached Authorization literal stays visible",
+      "scenario": "Redact only literal credentials in unquoted attached headers",
+      "step": "Then setup-redact-unquoted-attached-curl-h: scanning the command text returns each expected command and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -187,7 +187,7 @@\n \t\t\t}\n \t\t}\n \t\tif curl && len(text) > 2 && strings.HasPrefix(text, \"-H\") && !strings.ContainsRune(\"='\\\"\", rune(text[2])) {\n-\t\t\tif colon := strings.IndexByte(text[2:], ':'); colon > 0 && !strings.Contains(text[2:2+colon], \"=\") {\n+\t\t\tif colon := strings.IndexByte(text[2:], ':'); colon > 0 && !strings.Contains(text[2:2+colon], \"=\") && (!strings.EqualFold(text[2:2+colon], \"Authorization\") || strings.Contains(text[3+colon:], `\\ `)) {\n \t\t\t\theaderStart = 2\n \t\t\t\theader = text[2:]\n \t\t\t\tescapedSpaces = true\n"
+        }
+      }
+    },
+    {
+      "name": "escaped authorization scheme is masked instead of preserved",
+      "scenario": "Redact only literal credentials in unquoted attached headers",
+      "step": "Then setup-redact-unquoted-attached-curl-h: scanning the command text returns each expected command and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -220,7 +220,7 @@\n \t\t\t\t\t}\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif !(headerStart == 2 && escapedSpaces && strings.HasPrefix(text, \"-H\")) && end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) {\n \t\t\t\t\t\tif escapedSpaces && text[offset] == '\\\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\\t') {\n"
+        }
+      }
+    },
+    {
+      "name": "following URL is masked after an escaped header",
+      "scenario": "Redact only literal credentials in unquoted attached headers",
+      "step": "Then setup-redact-unquoted-attached-curl-h: scanning the command text returns each expected command and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -243,6 +243,9 @@\n \t\t\t\tend--\n \t\t\t}\n \t\t\tadd(w.start+offset, w.start+end)\n+\t\t\tif headerStart == 2 && escapedSpaces && strings.HasPrefix(text, \"-H\") && strings.Contains(text, `\\ `) && i+1 < len(words) {\n+\t\t\t\tadd(words[i+1].start, words[i+1].end)\n+\t\t\t}\n \t\t\tcontinue\n \t\t}\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 {\n"
+        }
+      }
+    },
+    {
+      "name": "Proxy-Authorization is excluded from attached-header recognition",
+      "scenario": "Redact only literal credentials in unquoted attached headers",
+      "step": "Then setup-redact-unquoted-attached-curl-h: scanning the command text returns each expected command and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -187,7 +187,7 @@\n \t\t\t}\n \t\t}\n \t\tif curl && len(text) > 2 && strings.HasPrefix(text, \"-H\") && !strings.ContainsRune(\"='\\\"\", rune(text[2])) {\n-\t\t\tif colon := strings.IndexByte(text[2:], ':'); colon > 0 && !strings.Contains(text[2:2+colon], \"=\") {\n+\t\t\tif colon := strings.IndexByte(text[2:], ':'); colon > 0 && !strings.Contains(text[2:2+colon], \"=\") && !strings.EqualFold(text[2:2+colon], \"Proxy-Authorization\") {\n \t\t\t\theaderStart = 2\n \t\t\t\theader = text[2:]\n \t\t\t\tescapedSpaces = true\n"
+        }
+      }
+    },
+    {
+      "name": "attached API keys are excluded from secret headers",
+      "scenario": "Redact only literal credentials in unquoted attached headers",
+      "step": "Then setup-redact-unquoted-attached-curl-h: scanning the command text returns each expected command and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -191,7 +191,7 @@\n \t\t\t\theaderStart = 2\n \t\t\t\theader = text[2:]\n \t\t\t\tescapedSpaces = true\n-\t\t\t\tif !isName(header[:colon]) {\n+\t\t\t\tif !isName(header[:colon]) || !strings.Contains(strings.ToLower(header[:colon]), \"authorization\") {\n \t\t\t\t\tcontinue\n \t\t\t\t}\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "ordinary attached headers are redacted",
+      "scenario": "Redact only literal credentials in unquoted attached headers",
+      "step": "Then setup-redact-unquoted-attached-curl-h: scanning the command text returns each expected command and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -191,14 +191,11 @@\n \t\t\t\theaderStart = 2\n \t\t\t\theader = text[2:]\n \t\t\t\tescapedSpaces = true\n-\t\t\t\tif !isName(header[:colon]) {\n-\t\t\t\t\tcontinue\n-\t\t\t\t}\n \t\t\t}\n \t\t}\n \t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n \t\t// an assignment or flag whose whole value follows the \"=\".\n-\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n+\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && (isName(header[:colon]) || (headerStart == 2 && escapedSpaces && strings.HasPrefix(text, \"-H\"))) {\n \t\t\tif curl && (strings.EqualFold(header[:colon], \"Authorization\") || strings.EqualFold(header[:colon], \"Proxy-Authorization\")) && (strings.HasPrefix(text, \"--header=\") || strings.HasPrefix(text, \"-H=\")) && headerStart > 0 && text[headerStart-1] == '=' {\n \t\t\t\tescapedSpaces = true\n \t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "environment variable references are treated as literals",
+      "scenario": "Redact only literal credentials in unquoted attached headers",
+      "step": "Then setup-redact-unquoted-attached-curl-h: scanning the command text returns each expected command and detection flag",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -242,7 +242,11 @@\n \t\t\tfor end > offset && (text[end-1] == ' ' || text[end-1] == '\\t') {\n \t\t\t\tend--\n \t\t\t}\n-\t\t\tadd(w.start+offset, w.start+end)\n+\t\t\tif headerStart == 2 && escapedSpaces && strings.HasPrefix(text, \"-H\") && environmentValue.MatchString(text[offset:end]) {\n+\t\t\t\tspans = append(spans, credentialSpan{w.start + offset, w.start + end})\n+\t\t\t} else {\n+\t\t\t\tadd(w.start+offset, w.start+end)\n+\t\t\t}\n \t\t\tcontinue\n \t\t}\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 {\n"
+        }
+      }
+    }
+  ]
+}

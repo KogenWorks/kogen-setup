@@ -170,11 +170,18 @@ func initCredentialLiteral(command string) (string, bool) {
 		header := trimmed
 		headerStart := strings.Index(text, trimmed)
 		escapedSpaces := false
+		attachedHeader := false
+		if curl && len(text) > 2 && text[:2] == "-H" && text[2] != '=' && text[2] != '\'' && text[2] != '"' && strings.Contains(text[2:], ":") && !strings.Contains(strings.SplitN(text[2:], ":", 2)[0], "=") {
+			headerStart = 2
+			header = text[2:]
+			escapedSpaces = true
+			attachedHeader = true
+		}
 		if curl && len(text) > 2 && text[:2] == "-H" && (text[2] == '\'' || text[2] == '"') && (strings.EqualFold(strings.SplitN(text[3:], ":", 2)[0], "Authorization") || strings.EqualFold(strings.SplitN(text[3:], ":", 2)[0], "Proxy-Authorization")) {
 			headerStart = 3
 			header = strings.TrimRight(text[headerStart:], "\"'")
 		}
-		if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) {
+		if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) && !attachedHeader {
 			quoted := text[eq+1] == '\'' || text[eq+1] == '"'
 			proxyUnquoted := text[:eq] == "--proxy-header" && !quoted
 			escapedSpaces = proxyUnquoted
@@ -231,8 +238,14 @@ func initCredentialLiteral(command string) (string, bool) {
 			}
 			for end > offset && (text[end-1] == ' ' || text[end-1] == '\t') {
 				end--
+				if attachedHeader && end > offset && text[end-1] == '\\' {
+					end--
+				}
 			}
 			add(w.start+offset, w.start+end)
+			continue
+		}
+		if attachedHeader {
 			continue
 		}
 		if eq := strings.IndexByte(text, '='); eq >= 0 {

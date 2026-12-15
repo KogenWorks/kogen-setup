@@ -1,0 +1,35 @@
+# Redact unquoted attached curl headers
+
+Slug: setup-redact-unquoted-attached-curl-h
+Model: not applicable — redaction is a stateless text transformation.
+Acceptance:
+- .kogen/intents/setup-redact-unquoted-attached-curl-h/acceptance.feature
+- features/steps/setup-redact-unquoted-attached-curl-h__scan.js
+- features/steps/setup-redact-unquoted-attached-curl-h__driver/observe_test.go.txt
+
+In `setup`, `initCredentialLiteral(command string) (string, bool)` takes shell command text; it does not execute it. For curl headers attached directly to `-H` without a quote or equals sign between the option and header name, recognize secret header names using the existing rules. Replace only the literal credential with `***` and return `true`. Preserve the option, header name, colon, spacing and backslashes, the Bearer, Basic or Token scheme of Authorization and Proxy-Authorization, and the following URL. This replaces both missed literal redactions and redactions of the following URL caused by misreading the attached header. A non-secret header or an environment-variable reference is not a literal credential: leave it unchanged and return `false` when there is no other literal credential. Existing redaction outside this form stays unchanged.
+
+## Decisions
+- Retain the scanner signature, existing secret-name and environment-reference rules, and support for quoted, separate and equals-form header arguments. (evidence: setup/init_credentials.go; setup/init_credentials_test.go; setup/init_credentials_header_equals_test.go) (source: request)
+- No comments, no fallbacks, no options, nothing beyond the outcomes above. (source: request)
+- [all repositories] No AGENTS.md or GEMINI.md files: No AGENTS.md or GEMINI.md files. Decided by Almir in chat on 11 Dec 2026. (source: request)
+- [all repositories] Reusable modules come before extracting a library: Reusable modules inside a codebase come before extracting a library. Decided by Almir in chat on 10 Dec 2026. (source: request)
+- [kogen] No hard limits on time, size or tries: No hard limits on time, size or tries anywhere in Kogen; only soft targets. Reason: a limit that suits a small repository blocks a large one. Decided by Almir in chat on 10 Dec 2026. (source: request)
+- [kogen-setup] Setup covers every stack in stack.menu; no starter product: Setup generates any stack that stack.menu covers, and learns what to run from stack.menu. There is no separate "starter" product. Decided by Almir in chat on 10 Dec 2026. (assumption: The full stack.menu coverage and the exclusion of a separate starter product are preserved.) (source: request)
+
+## Source comparison
+- Addressed and superseded: Wanted 1 and 2 replace the missed redaction and wrong URL redaction reported by `TestReproCurlAttachedH` on `0e9c00a`. Rows 1–2 of `acceptance.feature` use the exact reproducing command strings and assert the complete corrected text and `true`. Rows 3–5 cover Basic, Token and Proxy-Authorization without changing the escaped spacing or URL.
+- Addressed: Wanted 3's exact X-Api-Key and Accept commands are rows 6–7, with masking and `true` for the key and unchanged text and `false` for Accept. Wanted 4's exact `$TOKEN` command is row 8, unchanged with `false`.
+- Addressed: Decisions retain the four owner decisions and the Not wanted exclusions. Only scanner behavior and focused regression coverage are in Build scope. The required implementation and regression edits are under `setup/`, not in the protected acceptance artifacts or configuration. No requested outcome is omitted or conflicts with the contract.
+
+## Tests
+- Mask literal attached Authorization values without changing the URL: add the plain reproduction to `TestInitCredentialLiteralAuthorization` and assert both return values in acceptance (regression)
+- Preserve escaped spacing, Bearer, Basic and Token schemes, Proxy-Authorization and the URL: extend `TestInitCredentialLiteralAuthorization` with the escaped cases and assert both return values in acceptance (regression)
+- Mask an attached secret API key but not a non-secret header: cover both outcomes in the acceptance scanner table (unit)
+- Keep an attached environment reference and report no literal detection: cover the unchanged command and false result in the acceptance scanner table (regression)
+- Keep support for existing quoted, separate and equals-form header arguments: retain the existing cases in `TestInitCredentialLiteralAuthorization` and `TestInitCredentialLiteralHeaderEquals` (existing)
+
+## Feasibility
+- Go 1.27.2 and the configured Node/Cucumber tools were available; `TestInitCredentialLiteralHeaderEquals` passed on the unchanged tree. The first scratch controls generator had a Python syntax error; the corrected generator emitted `controls.json` successfully.
+- A preliminary observer check found that the unchanged scanner also masks the URL after the environment reference, so that row is missing-feature red, not a known-good fixture. The final-byte observer check uses the existing non-secret outcome alone; it passed, and changing only the expected flag reached and failed the tuple assertion. The Go test overlay calls the real scanner with synthetic text; no curl command runs.
+- evidence: {"id":"unquoted-attached-header-observer","kind":"observer","inputs":[".kogen/intents/setup-redact-unquoted-attached-curl-h/acceptance.feature","setup/init_credentials.go"],"observers":["features/steps/setup-redact-unquoted-attached-curl-h__scan.js","features/steps/setup-redact-unquoted-attached-curl-h__driver/observe_test.go.txt"],"checks":[{"name":"good","command":"feature=.kogen/intents/setup-redact-unquoted-attached-curl-h/acceptance.feature; tmp=$(mktemp -d) || exit 2; trap 'rm -rf \"$tmp\"' EXIT; sed -e '7,12d' -e '14d' -e '13s/,$//' \"$feature\" > \"$tmp/control.feature\" || exit 2; out=$(NODE_PATH=\"$KOGEN_CUCUMBER\" \"$KOGEN_NODE\" \"$KOGEN_CUCUMBER/@cucumber/cucumber/bin/cucumber.js\" --strict --require features/steps/setup-redact-unquoted-attached-curl-h__scan.js --format summary \"$tmp/control.feature\" 2>&1); status=$?; if [ \"$status\" -ne 0 ]; then printf '%s\\n' \"$out\"; exit \"$status\"; fi; printf '%s\\n' \"$out\" | grep -E '^[0-9]+ (scenarios?|steps?) '","exit":0,"output":"1 scenario (1 passed)\n1 step (1 passed)\n"},{"name":"bad","command":"feature=.kogen/intents/setup-redact-unquoted-attached-curl-h/acceptance.feature; tmp=$(mktemp -d) || exit 2; trap 'rm -rf \"$tmp\"' EXIT; sed -e '7,12d' -e '14d' -e '13s/, false],$/, true]/' \"$feature\" > \"$tmp/control.feature\" || exit 2; out=$(NODE_PATH=\"$KOGEN_CUCUMBER\" \"$KOGEN_NODE\" \"$KOGEN_CUCUMBER/@cucumber/cucumber/bin/cucumber.js\" --strict --require features/steps/setup-redact-unquoted-attached-curl-h__scan.js --format summary \"$tmp/control.feature\" 2>&1); status=$?; if [ \"$status\" -ne 1 ] || ! printf '%s\\n' \"$out\" | grep -Fq 'AssertionError [ERR_ASSERTION]: go test ./setup -run ^TestUnquotedAttachedCurlHeaderAcceptance$: got '; then printf '%s\\n' \"$out\"; exit 2; fi; printf '%s\\n' \"$out\" | grep -E '^[0-9]+ (scenarios?|steps?) '; exit \"$status\"","exit":1,"output":"1 scenario (1 failed)\n1 step (1 failed)\n"}]}
