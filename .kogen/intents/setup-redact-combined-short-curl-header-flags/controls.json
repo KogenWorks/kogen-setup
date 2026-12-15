@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "setup/init_credentials.go": {
+        "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -124,6 +124,8 @@\n \t\t\t\t}\n \t\t\t}\n \t\t}\n+\t\theaderArg := -1\n+\t\theaderInShortValue := false\n \t\tif curl {\n \t\t\tstart := -1\n \t\t\tif i == userValue {\n@@ -143,6 +145,15 @@\n \t\t\t\t\tif c == '\\'' || c == '\"' {\n \t\t\t\t\t\tcontinue\n \t\t\t\t\t}\n+\t\t\t\t\tif c == 'H' {\n+\t\t\t\t\t\theaderArg = strings.Index(text, trimmed) + j + 1\n+\t\t\t\t\t\tbreak\n+\t\t\t\t\t}\n+\t\t\t\t\tnoValue := strings.ContainsRune(\"aqfGgI0k46jlLMn:NZ#pJORSis231BvV\", rune(c))\n+\t\t\t\t\tif !noValue {\n+\t\t\t\t\t\tname, _, hasColon := strings.Cut(trimmed[j+1:], \":\")\n+\t\t\t\t\t\theaderInShortValue = hasColon && strings.ContainsRune(name, 'H')\n+\t\t\t\t\t}\n \t\t\t\t\tif c == 'u' || c == 'U' {\n \t\t\t\t\t\tif strings.Trim(trimmed[j+1:], \"\\\"'\") == \"\" {\n \t\t\t\t\t\t\tif i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], \";|&\\n\\r()\") {\n@@ -153,7 +164,7 @@\n \t\t\t\t\t\t}\n \t\t\t\t\t\tbreak\n \t\t\t\t\t}\n-\t\t\t\t\tif !strings.ContainsRune(\"aqfGgI0k46jlLMn:NZ#pJORSis231BvV\", rune(c)) {\n+\t\t\t\t\tif !noValue {\n \t\t\t\t\t\tbreak\n \t\t\t\t\t}\n \t\t\t\t}\n@@ -171,15 +182,20 @@\n \t\theaderStart := strings.Index(text, trimmed)\n \t\tescapedSpaces := false\n \t\tattachedHeader := false\n-\t\tif curl && len(text) > 2 && text[:2] == \"-H\" && text[2] != '=' && text[2] != '\\'' && text[2] != '\"' && strings.Contains(text[2:], \":\") && !strings.Contains(strings.SplitN(text[2:], \":\", 2)[0], \"=\") {\n-\t\t\theaderStart = 2\n-\t\t\theader = text[2:]\n-\t\t\tescapedSpaces = true\n-\t\t\tattachedHeader = true\n-\t\t}\n-\t\tif curl && len(text) > 2 && text[:2] == \"-H\" && (text[2] == '\\'' || text[2] == '\"') && (strings.EqualFold(strings.SplitN(text[3:], \":\", 2)[0], \"Authorization\") || strings.EqualFold(strings.SplitN(text[3:], \":\", 2)[0], \"Proxy-Authorization\")) {\n-\t\t\theaderStart = 3\n-\t\t\theader = strings.TrimRight(text[headerStart:], \"\\\"'\")\n+\t\tif headerArg >= 0 && headerArg < len(text) {\n+\t\t\targ := text[headerArg:]\n+\t\t\tif arg[0] == '\\'' || arg[0] == '\"' {\n+\t\t\t\tname, _, _ := strings.Cut(arg[1:], \":\")\n+\t\t\t\tif strings.EqualFold(name, \"Authorization\") || strings.EqualFold(name, \"Proxy-Authorization\") {\n+\t\t\t\t\theaderStart = headerArg + 1\n+\t\t\t\t\theader = strings.TrimRight(text[headerStart:], \"\\\"'\")\n+\t\t\t\t}\n+\t\t\t} else if name, _, hasColon := strings.Cut(arg, \":\"); hasColon && !strings.Contains(name, \"=\") {\n+\t\t\t\theaderStart = headerArg\n+\t\t\t\theader = arg\n+\t\t\t\tescapedSpaces = true\n+\t\t\t\tattachedHeader = true\n+\t\t\t}\n \t\t}\n \t\tif eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) && !attachedHeader {\n \t\t\tquoted := text[eq+1] == '\\'' || text[eq+1] == '\"'\n@@ -195,7 +211,7 @@\n \t\t}\n \t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n \t\t// an assignment or flag whose whole value follows the \"=\".\n-\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n+\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !headerInShortValue && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n \t\t\tif curl && (strings.EqualFold(header[:colon], \"Authorization\") || strings.EqualFold(header[:colon], \"Proxy-Authorization\")) && (strings.HasPrefix(text, \"--header=\") || strings.HasPrefix(text, \"-H=\")) && headerStart > 0 && text[headerStart-1] == '=' {\n \t\t\t\tescapedSpaces = true\n \t\t\t}\n@@ -252,7 +268,7 @@\n \t\t\tif isName(strings.Trim(text[:eq], \"\\\"'\")) {\n \t\t\t\tadd(w.start+eq+1, w.end)\n \t\t\t}\n-\t\t} else if isName(trimmed) && i+1 < len(words) {\n+\t\t} else if !headerInShortValue && isName(trimmed) && i+1 < len(words) {\n \t\t\tnext := words[i+1]\n \t\t\t// A separator ends a command, not a name/value pair.\n \t\t\tif !strings.ContainsAny(command[w.end:next.start], \";|&\\n\\r()\") {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Skip attached unquoted bundle payload",
+      "scenario": "Preserve escaped spaces and the Bearer scheme",
+      "step": "Then setup-redact-combined-short-curl-header-flags: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -190,7 +190,7 @@\n \t\t\t\t\theaderStart = headerArg + 1\n \t\t\t\t\theader = strings.TrimRight(text[headerStart:], \"\\\"'\")\n \t\t\t\t}\n-\t\t\t} else if name, _, hasColon := strings.Cut(arg, \":\"); hasColon && !strings.Contains(name, \"=\") {\n+\t\t\t} else if name, _, hasColon := strings.Cut(arg, \":\"); hasColon && headerArg == 2 && !strings.Contains(name, \"=\") {\n \t\t\t\theaderStart = headerArg\n \t\t\t\theader = arg\n \t\t\t\tescapedSpaces = true\n"
+        }
+      }
+    },
+    {
+      "name": "Remove the Bearer scheme with the value",
+      "scenario": "Preserve escaped spaces and the Bearer scheme",
+      "step": "Then setup-redact-combined-short-curl-header-flags: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -233,7 +233,7 @@\n \t\t\t\t\t}\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || (headerArg == 2 && strings.EqualFold(text[offset:end], \"Bearer\"))) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) {\n \t\t\t\t\t\tif escapedSpaces && text[offset] == '\\\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\\t') {\n"
+        }
+      }
+    },
+    {
+      "name": "Remove Basic from a quoted bundle",
+      "scenario": "Preserve quoted Basic and Token schemes",
+      "step": "Then setup-redact-combined-short-curl-header-flags: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -233,7 +233,7 @@\n \t\t\t\t\t}\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && ((headerArg < 3 && strings.EqualFold(text[offset:end], \"Basic\")) || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) {\n \t\t\t\t\t\tif escapedSpaces && text[offset] == '\\\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\\t') {\n"
+        }
+      }
+    },
+    {
+      "name": "Remove Token from a quoted bundle",
+      "scenario": "Preserve quoted Basic and Token schemes",
+      "step": "Then setup-redact-combined-short-curl-header-flags: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -233,7 +233,7 @@\n \t\t\t\t\t}\n \t\t\t\t\tend++\n \t\t\t\t}\n-\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || strings.EqualFold(text[offset:end], \"Token\") || strings.EqualFold(text[offset:end], \"Bearer\")) {\n+\t\t\t\tif end < len(text) && (strings.EqualFold(text[offset:end], \"Basic\") || (headerArg < 3 && strings.EqualFold(text[offset:end], \"Token\")) || strings.EqualFold(text[offset:end], \"Bearer\")) {\n \t\t\t\t\toffset = end\n \t\t\t\t\tfor offset < len(text) {\n \t\t\t\t\t\tif escapedSpaces && text[offset] == '\\\\' && offset+1 < len(text) && (text[offset+1] == ' ' || text[offset+1] == '\\t') {\n"
+        }
+      }
+    },
+    {
+      "name": "Recognize only one preceding switch",
+      "scenario": "Preserve quoted Basic and Token schemes",
+      "step": "Then setup-redact-combined-short-curl-header-flags: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -145,7 +145,7 @@\n \t\t\t\t\tif c == '\\'' || c == '\"' {\n \t\t\t\t\t\tcontinue\n \t\t\t\t\t}\n-\t\t\t\t\tif c == 'H' {\n+\t\t\t\t\tif c == 'H' && j < 3 {\n \t\t\t\t\t\theaderArg = strings.Index(text, trimmed) + j + 1\n \t\t\t\t\t\tbreak\n \t\t\t\t\t}\n"
+        }
+      }
+    },
+    {
+      "name": "Scan H within the request method argument",
+      "scenario": "Do not interpret an earlier option's attached value as a header",
+      "step": "Then setup-redact-combined-short-curl-header-flags: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -149,7 +149,7 @@\n \t\t\t\t\t\theaderArg = strings.Index(text, trimmed) + j + 1\n \t\t\t\t\t\tbreak\n \t\t\t\t\t}\n-\t\t\t\t\tnoValue := strings.ContainsRune(\"aqfGgI0k46jlLMn:NZ#pJORSis231BvV\", rune(c))\n+\t\t\t\t\tnoValue := strings.ContainsRune(\"aqfGgI0k46jlLMn:NZ#pJORSis231BvVX\", rune(c))\n \t\t\t\t\tif !noValue {\n \t\t\t\t\t\tname, _, hasColon := strings.Cut(trimmed[j+1:], \":\")\n \t\t\t\t\t\theaderInShortValue = hasColon && strings.ContainsRune(name, 'H')\n"
+        }
+      }
+    },
+    {
+      "name": "Let header-shaped option values reach generic header detection",
+      "scenario": "Do not interpret an earlier option's attached value as a header",
+      "step": "Then setup-redact-combined-short-curl-header-flags: the scanner returns the expected text and detection flag for each command",
+      "files": {
+        "setup/init_credentials.go": {
+          "patch": "--- a/setup/init_credentials.go\n+++ b/setup/init_credentials.go\n@@ -211,7 +211,7 @@\n \t\t}\n \t\t// A quoted HTTP header is a single shell word. A name containing \"=\" is\n \t\t// an assignment or flag whose whole value follows the \"=\".\n-\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !headerInShortValue && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n+\t\tif colon := strings.Index(header, \":\"); colon >= 0 && !strings.Contains(header[:colon], \"=\") && isName(header[:colon]) {\n \t\t\tif curl && (strings.EqualFold(header[:colon], \"Authorization\") || strings.EqualFold(header[:colon], \"Proxy-Authorization\")) && (strings.HasPrefix(text, \"--header=\") || strings.HasPrefix(text, \"-H=\")) && headerStart > 0 && text[headerStart-1] == '=' {\n \t\t\t\tescapedSpaces = true\n \t\t\t}\n"
+        }
+      }
+    }
+  ]
+}

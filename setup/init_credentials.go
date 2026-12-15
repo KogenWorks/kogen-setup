@@ -124,6 +124,8 @@ func initCredentialLiteral(command string) (string, bool) {
 				}
 			}
 		}
+		headerOption := -1
+		blockedHeader := false
 		if curl {
 			start := -1
 			if i == userValue {
@@ -143,6 +145,10 @@ func initCredentialLiteral(command string) (string, bool) {
 					if c == '\'' || c == '"' {
 						continue
 					}
+					if c == 'H' {
+						headerOption = strings.Index(text, trimmed) + j
+						break
+					}
 					if c == 'u' || c == 'U' {
 						if strings.Trim(trimmed[j+1:], "\"'") == "" {
 							if i+1 < len(words) && !strings.ContainsAny(command[w.end:words[i+1].start], ";|&\n\r()") {
@@ -154,6 +160,7 @@ func initCredentialLiteral(command string) (string, bool) {
 						break
 					}
 					if !strings.ContainsRune("aqfGgI0k46jlLMn:NZ#pJORSis231BvV", rune(c)) {
+						blockedHeader = strings.Contains(trimmed[j+1:], "H") && strings.Contains(trimmed[j+1:], ":")
 						break
 					}
 				}
@@ -171,14 +178,14 @@ func initCredentialLiteral(command string) (string, bool) {
 		headerStart := strings.Index(text, trimmed)
 		escapedSpaces := false
 		attachedHeader := false
-		if curl && len(text) > 2 && text[:2] == "-H" && text[2] != '=' && text[2] != '\'' && text[2] != '"' && strings.Contains(text[2:], ":") && !strings.Contains(strings.SplitN(text[2:], ":", 2)[0], "=") {
-			headerStart = 2
-			header = text[2:]
+		if headerOption >= 0 && headerOption+1 < len(text) && text[headerOption+1] != '=' && text[headerOption+1] != '\'' && text[headerOption+1] != '"' && strings.Contains(text[headerOption+1:], ":") && !strings.Contains(strings.SplitN(text[headerOption+1:], ":", 2)[0], "=") {
+			headerStart = headerOption + 1
+			header = text[headerStart:]
 			escapedSpaces = true
 			attachedHeader = true
 		}
-		if curl && len(text) > 2 && text[:2] == "-H" && (text[2] == '\'' || text[2] == '"') && (strings.EqualFold(strings.SplitN(text[3:], ":", 2)[0], "Authorization") || strings.EqualFold(strings.SplitN(text[3:], ":", 2)[0], "Proxy-Authorization")) {
-			headerStart = 3
+		if headerOption >= 0 && headerOption+1 < len(text) && (text[headerOption+1] == '\'' || text[headerOption+1] == '"') && (strings.EqualFold(strings.SplitN(text[headerOption+2:], ":", 2)[0], "Authorization") || strings.EqualFold(strings.SplitN(text[headerOption+2:], ":", 2)[0], "Proxy-Authorization")) {
+			headerStart = headerOption + 2
 			header = strings.TrimRight(text[headerStart:], "\"'")
 		}
 		if eq := strings.IndexByte(text, '='); eq >= 0 && eq+1 < len(text) && !attachedHeader {
@@ -195,7 +202,7 @@ func initCredentialLiteral(command string) (string, bool) {
 		}
 		// A quoted HTTP header is a single shell word. A name containing "=" is
 		// an assignment or flag whose whole value follows the "=".
-		if colon := strings.Index(header, ":"); colon >= 0 && !strings.Contains(header[:colon], "=") && isName(header[:colon]) {
+		if colon := strings.Index(header, ":"); !blockedHeader && colon >= 0 && !strings.Contains(header[:colon], "=") && isName(header[:colon]) {
 			if curl && (strings.EqualFold(header[:colon], "Authorization") || strings.EqualFold(header[:colon], "Proxy-Authorization")) && (strings.HasPrefix(text, "--header=") || strings.HasPrefix(text, "-H=")) && headerStart > 0 && text[headerStart-1] == '=' {
 				escapedSpaces = true
 			}
@@ -252,7 +259,7 @@ func initCredentialLiteral(command string) (string, bool) {
 			if isName(strings.Trim(text[:eq], "\"'")) {
 				add(w.start+eq+1, w.end)
 			}
-		} else if isName(trimmed) && i+1 < len(words) {
+		} else if !blockedHeader && isName(trimmed) && i+1 < len(words) {
 			next := words[i+1]
 			// A separator ends a command, not a name/value pair.
 			if !strings.ContainsAny(command[w.end:next.start], ";|&\n\r()") {
