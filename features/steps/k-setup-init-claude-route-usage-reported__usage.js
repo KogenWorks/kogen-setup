@@ -20,7 +20,7 @@ const log=process.env.USAGE_FIXTURE_LOG;const n=fs.existsSync(log)?fs.readFileSy
 fs.appendFileSync(log,JSON.stringify({args:a,input})+'\\n');
 const round=JSON.parse(fs.readFileSync(process.env.USAGE_FIXTURE_SCRIPT,'utf8'))[n];
 if(!round){process.stderr.write('no scripted round '+(n+1)+'\\n');process.exit(9);}
-console.log(JSON.stringify({type:'system',subtype:'init',cwd:process.cwd(),session_id:sid,mcp_servers:[],model:'claude-sonnet-5-5',permissionMode:'acceptEdits',apiKeySource:'none',claude_code_version:'2.1.318'}));
+console.log(JSON.stringify({type:'system',subtype:'init',cwd:process.cwd(),session_id:sid,mcp_servers:[],model:'claude-sonnet-5-5',permissionMode:'bypassPermissions',apiKeySource:'none',claude_code_version:'2.1.318'}));
 const result={type:'result',subtype:'success',is_error:false,num_turns:1,session_id:sid,result:'',terminal_reason:'completed',stop_reason:'end_turn',permission_denials:[],structured_output:round.answer,total_cost_usd:0};
 if(round.usage)result.usage=round.usage;
 console.log(JSON.stringify(result));

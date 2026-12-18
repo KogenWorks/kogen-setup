@@ -160,7 +160,7 @@ func initExternalConverse(ctx context.Context, s *sys.Session, home string, role
 	case project.ExecutorAntigravity:
 		// Discovery consumes only the committed inputs supplied in the brief.
 		root = dir
-		a = antigravity.NewReadOnly()
+		a = antigravity.New()
 	case project.ExecutorClaudeCode:
 		token, _ := provider.ClaudeCodeToken(home)
 		exe, err := os.Executable()

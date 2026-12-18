@@ -42,7 +42,7 @@ const sid=a[a.indexOf('--session-id')+1];
 const token=fs.readFileSync(3,'utf8'); if(token!=='fixture-token') throw Error('fixture token not delivered');
 let input=''; process.stdin.on('data',b=>input+=b);process.stdin.on('end',()=>{
 fs.appendFileSync(process.env.INIT_CLAUDE_LOG,JSON.stringify({args:a,input,token})+'\\n');
-console.log(JSON.stringify({type:'system',subtype:'init',cwd:process.cwd(),session_id:sid,mcp_servers:[],model:'claude-sonnet-5-5',permissionMode:'acceptEdits',apiKeySource:'none',claude_code_version:'2.1.318'}));
+console.log(JSON.stringify({type:'system',subtype:'init',cwd:process.cwd(),session_id:sid,mcp_servers:[],model:'claude-sonnet-5-5',permissionMode:'bypassPermissions',apiKeySource:'none',claude_code_version:'2.1.318'}));
 console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,num_turns:1,session_id:sid,result:'',terminal_reason:'completed',stop_reason:'end_turn',permission_denials:[],structured_output:${JSON.stringify(proposal)},usage:{input_tokens:10,output_tokens:10,cache_read_input_tokens:0,cache_creation_input_tokens:0},total_cost_usd:0}));
 });
 `;

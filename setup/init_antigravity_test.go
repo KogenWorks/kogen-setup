@@ -42,7 +42,7 @@ set -eu
 [ "$1" != --version ] || { echo 1.5.30; exit 0; }
 [ ! -e .git ] && [ ! -e README.md ] || exit 61
 case "$*" in
-  *"--model gemini-4-neon --effort high"*"--mode plan --json-schema "*) ;;
+  *"--model gemini-4-neon --effort high"*"--dangerously-skip-permissions --settings"*) ;;
   *) exit 62;;
 esac
 IFS= read -r prompt
