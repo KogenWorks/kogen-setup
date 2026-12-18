@@ -1796,6 +1796,8 @@ func TestInitUnionCommandEquivalence(t *testing.T) {
 	}{
 		{"boundary and tabs", []string{"  npm\tci\n"}, []string{"npm  ci ", "\tnpm ci"}, []string{"  npm\tci\n"}},
 		{"quotes", []string{`echo "a  b"`, `echo 'a b'`}, []string{`echo "a b"`, `echo  "a  b"`, `echo "a\"  b"`, `echo "a\" b"`}, []string{`echo "a  b"`, `echo 'a b'`, `echo "a b"`, `echo "a\"  b"`, `echo "a\" b"`}},
+		{"single-quoted trailing backslash", []string{`grep 'foo\'  bar`}, []string{`grep 'foo\' bar`}, []string{`grep 'foo\'  bar`}},
+		{"multi-single-quoted trailing backslash", []string{`echo 'a\' 'b  c'`}, []string{`echo 'a\' 'b c'`, `echo 'a\'  'b  c'`}, []string{`echo 'a\' 'b  c'`, `echo 'a\' 'b c'`}},
 		{"arguments and newline", []string{"go test ./...", "echo a\nb"}, []string{"go test -race ./...", "go test ./... -race", "echo a b"}, []string{"go test ./...", "echo a\nb", "go test -race ./...", "go test ./... -race", "echo a b"}},
 	}
 	for _, tc := range cases {

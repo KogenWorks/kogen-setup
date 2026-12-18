@@ -1722,7 +1722,7 @@ func initCommandKey(command string) string {
 				}
 			}
 		}
-		if c == '\\' {
+		if c == '\\' && quote != '\'' {
 			escaped = !escaped
 		} else {
 			escaped = false

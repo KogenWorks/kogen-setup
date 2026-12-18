@@ -1,0 +1,51 @@
+{
+  "correct": {
+    "files": {
+      "setup/init.go": {
+        "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -1722,7 +1722,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t}\n-\t\tif c == '\\\\' {\n+\t\tif c == '\\\\' && quote != '\\'' {\n \t\t\tescaped = !escaped\n \t\t} else {\n \t\t\tescaped = false\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "single-quoted trailing backslash toggles escaped",
+      "scenario": "Spaces after a single-quoted string ending in a backslash collapse",
+      "step": "Then setup-init-command-key-single-quote-backslash-v2: the command key is:",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -1722,7 +1722,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t}\n-\t\tif c == '\\\\' && quote != '\\'' {\n+\t\tif c == '\\\\' {\n \t\t\tescaped = !escaped\n \t\t} else {\n \t\t\tescaped = false\n"
+        }
+      }
+    },
+    {
+      "name": "single-quoted trailing backslash breaks merge deduplication",
+      "scenario": "Commands differing only in spaces after a single-quoted trailing backslash deduplicate",
+      "step": "Then setup-init-command-key-single-quote-backslash-v2: the merged setup commands are:",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -1722,7 +1722,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t}\n-\t\tif c == '\\\\' && quote != '\\'' {\n+\t\tif c == '\\\\' {\n \t\t\tescaped = !escaped\n \t\t} else {\n \t\t\tescaped = false\n"
+        }
+      }
+    },
+    {
+      "name": "second single-quoted string after trailing backslash collapses spaces",
+      "scenario": "A second single-quoted string after a trailing backslash preserves internal spaces",
+      "step": "Then setup-init-command-key-single-quote-backslash-v2: the command key is:",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -1722,7 +1722,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t}\n-\t\tif c == '\\\\' && quote != '\\'' {\n+\t\tif c == '\\\\' {\n \t\t\tescaped = !escaped\n \t\t} else {\n \t\t\tescaped = false\n"
+        }
+      }
+    },
+    {
+      "name": "double-quoted backslash escaping disabled",
+      "scenario": "Double-quoted backslash escaping stays intact",
+      "step": "Then setup-init-command-key-single-quote-backslash-v2: the command key is:",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -1722,11 +1722,7 @@\n \t\t\t\t}\n \t\t\t}\n \t\t}\n-\t\tif c == '\\\\' && quote != '\\'' {\n-\t\t\tescaped = !escaped\n-\t\t} else {\n-\t\t\tescaped = false\n-\t\t}\n+\t\tescaped = false\n \t}\n \treturn out.String()\n }\n"
+        }
+      }
+    }
+  ]
+}

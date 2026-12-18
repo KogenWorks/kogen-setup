@@ -1,0 +1,40 @@
+package setup
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"testing"
+
+	"github.com/KogenAI/kogen-coordinator/project"
+)
+
+func TestSetupInitCommandKeySingleQuoteBackslashV2Acceptance(t *testing.T) {
+	args := flag.Args()
+	if len(args) < 2 {
+		t.Fatalf("TestSetupInitCommandKeySingleQuoteBackslashV2Acceptance in ./setup: got %q, want mode and command arguments", args)
+	}
+	switch args[0] {
+	case "key":
+		if len(args) != 2 {
+			t.Fatalf("TestSetupInitCommandKeySingleQuoteBackslashV2Acceptance in ./setup: got %q, want one command", args)
+		}
+		out, err := json.Marshal(initCommandKey(args[1]))
+		if err != nil {
+			t.Fatalf("TestSetupInitCommandKeySingleQuoteBackslashV2Acceptance in ./setup: got %v, want JSON string", err)
+		}
+		fmt.Printf("command-key=%s\n", out)
+	case "merge-setup":
+		if len(args) != 3 {
+			t.Fatalf("TestSetupInitCommandKeySingleQuoteBackslashV2Acceptance in ./setup: got %q, want detected and proposed setup commands", args)
+		}
+		merged := Merge(project.Detected{Setup: []string{args[1]}}, InitProposal{Setup: []string{args[2]}})
+		out, err := json.Marshal(append([]string{}, merged.Setup...))
+		if err != nil {
+			t.Fatalf("TestSetupInitCommandKeySingleQuoteBackslashV2Acceptance in ./setup: got %v, want JSON array", err)
+		}
+		fmt.Printf("merged-setup=%s\n", out)
+	default:
+		t.Fatalf("TestSetupInitCommandKeySingleQuoteBackslashV2Acceptance in ./setup: got mode %q, want key or merge-setup", args[0])
+	}
+}
