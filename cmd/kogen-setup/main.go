@@ -79,6 +79,8 @@ func main() {
 	os.Exit(exit)
 }
 
+const generateUsage = "usage: kogen-setup generate [--menu <prefix>] [--starting-point <n>] <stack> <app> <dir> [-- <generator-flag>...]"
+
 // runGenerate keeps scaffold output separate from Init's configuration report.
 func runGenerate(args []string) int {
 	r := struct {
@@ -90,11 +92,17 @@ func runGenerate(args []string) int {
 	flags := flag.NewFlagSet("generate", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
 	menu := flags.String("menu", "https://stack.menu/generators/", "generator menu prefix")
+	startingPoint := flags.Int("starting-point", 1, "1-based starting point index")
 	parseErr := flags.Parse(args)
-	args = flags.Args()
-	if parseErr != nil || len(args) != 3 {
+	rest := flags.Args()
+	var extraFlags []string
+	validArgs := parseErr == nil && (len(rest) == 3 || (len(rest) >= 4 && rest[3] == "--"))
+	if validArgs && len(rest) >= 4 {
+		extraFlags = rest[4:]
+	}
+	if !validArgs {
 		r.Exit = 2
-		err = fmt.Errorf("usage: kogen-setup generate <stack> <app> <dir>")
+		err = fmt.Errorf("%s", generateUsage)
 	} else {
 		cwd, cwdErr := os.Getwd()
 		if cwdErr != nil {
@@ -105,7 +113,10 @@ func runGenerate(args []string) int {
 			stop := s.WatchSignals()
 			defer stop()
 			var path string
-			r.Exit, path, err = generate.Generate(s, args[0], args[1], args[2], *menu)
+			r.Exit, path, err = generate.GenerateWith(s, rest[0], rest[1], rest[2], *menu, generate.Options{
+				StartingPoint: *startingPoint,
+				ExtraFlags:    extraFlags,
+			})
 			if path != "" {
 				r.Path = &path
 			}

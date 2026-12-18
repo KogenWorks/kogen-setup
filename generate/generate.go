@@ -35,9 +35,29 @@ func requireDirectory(path string) error {
 	return nil
 }
 
-// Generate creates dir/app. Phoenix generators are committed after make check.
+// Options selects the 1-based starting point and extra generator flags
+// appended to the first (create) command.
+type Options struct {
+	StartingPoint int
+	ExtraFlags    []string
+}
+
+func shellQuote(arg string) string {
+	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
+}
+
+// Generate creates dir/app using the first starting point and no extra flags.
 // Refusals return exit 2; execution failures return 1; interruptions retain their code.
 func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path string, err error) {
+	return GenerateWith(s, stack, app, dir, menu, Options{StartingPoint: 1})
+}
+
+// GenerateWith creates dir/app using the selected starting point and extra generator flags.
+// Refusals return exit 2; execution failures return 1; interruptions retain their code.
+func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (exit int, path string, err error) {
+	if opts.StartingPoint < 1 {
+		return 2, "", fmt.Errorf("starting point %d out of range", opts.StartingPoint)
+	}
 	if !stackName.MatchString(stack) {
 		return 2, "", fmt.Errorf("unsupported stack: %s", stack)
 	}
@@ -83,9 +103,16 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 		return 1, "", fmt.Errorf("decode %s: %w", address, err)
 	}
 	if len(menuFile.StartingPoints) == 0 {
-		return 1, "", fmt.Errorf("%s: missing commands", address)
+		if opts.StartingPoint == 1 {
+			return 1, "", fmt.Errorf("%s: missing commands", address)
+		}
+		return 2, "", fmt.Errorf("starting point %d out of range: %s has no starting points", opts.StartingPoint, address)
 	}
-	raw := menuFile.StartingPoints[0].Commands
+	if opts.StartingPoint > len(menuFile.StartingPoints) {
+		return 2, "", fmt.Errorf("starting point %d out of range (1..%d)", opts.StartingPoint, len(menuFile.StartingPoints))
+	}
+	selected := menuFile.StartingPoints[opts.StartingPoint-1]
+	raw := selected.Commands
 	var commands []string
 	named := len(raw) > 0 && raw[0] == '{'
 	if named {
@@ -120,8 +147,8 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 		}
 	}
 	var ready *runReady
-	if (named || four) && menuFile.StartingPoints[0].RunReady != nil && string(menuFile.StartingPoints[0].RunReady) != "null" {
-		ready, err = parseRunReady(menuFile.StartingPoints[0].RunReady)
+	if (named || four) && selected.RunReady != nil && string(selected.RunReady) != "null" {
+		ready, err = parseRunReady(selected.RunReady)
 		if err != nil {
 			return 1, "", err
 		}
@@ -131,6 +158,15 @@ func Generate(s *sys.Session, stack, app, dir, menu string) (exit int, path stri
 		if bad := placeholder.FindString(commands[i]); bad != "" {
 			return 1, "", fmt.Errorf("unsupported placeholder: %s", bad)
 		}
+	}
+	if len(opts.ExtraFlags) > 0 {
+		var b strings.Builder
+		b.WriteString(commands[0])
+		for _, flag := range opts.ExtraFlags {
+			b.WriteByte(' ')
+			b.WriteString(shellQuote(flag))
+		}
+		commands[0] = b.String()
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 1, "", err

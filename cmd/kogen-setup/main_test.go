@@ -204,11 +204,43 @@ func TestNotAGitRepositoryFails(t *testing.T) {
 }
 
 func TestGenerateUsage(t *testing.T) {
-	for _, args := range [][]string{{"generate"}, {"generate", "elixir-phoenix-liveview", "app"}, {"generate", "elixir-phoenix-liveview", "app", "target", "extra"}} {
-		got := runCommand(t, t.TempDir(), args...)
-		want := `{"exit":2,"path":null,"error":"usage: kogen-setup generate <stack> <app> <dir>"}` + "\n"
-		if got.exit != 2 || got.stdout != want {
-			t.Errorf("args %q: exit %d stdout %q stderr %q", args, got.exit, got.stdout, got.stderr)
-		}
+	want := `{"exit":2,"path":null,"error":"usage: kogen-setup generate [--menu <prefix>] [--starting-point <n>] <stack> <app> <dir> [-- <generator-flag>...]"}` + "\n"
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"no args", []string{"generate"}},
+		{"missing target", []string{"generate", "elixir-phoenix-liveview", "app"}},
+		{"extra positional without separator", []string{"generate", "elixir-phoenix-liveview", "app", "target", "extra"}},
+		{"non-numeric starting point", []string{"generate", "--starting-point", "abc", "elixir-phoenix-liveview", "app", "target"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runCommand(t, t.TempDir(), tc.args...)
+			if got.exit != 2 || got.stdout != want {
+				t.Errorf("args %q: exit %d stdout %q stderr %q; want exit 2 stdout %q", tc.args, got.exit, got.stdout, got.stderr, want)
+			}
+		})
+	}
+}
+
+func TestGenerateInvalidStartingPoint(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "target")
+	got := runCommand(t, t.TempDir(), "generate", "--starting-point", "0", "demo", "my_app", target)
+	if got.exit != 2 {
+		t.Fatalf("exit = %d, want 2\nstdout: %q\nstderr: %q", got.exit, got.stdout, got.stderr)
+	}
+	var r struct {
+		Exit  int     `json:"exit"`
+		Path  *string `json:"path"`
+		Error *string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(got.stdout), &r); err != nil {
+		t.Fatalf("decode stdout: %v\nstdout: %q", err, got.stdout)
+	}
+	if r.Exit != 2 || r.Path != nil || r.Error == nil || *r.Error == "" {
+		t.Errorf("got %+v, want exit 2, nil path, non-empty error", r)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Errorf("target created: %v", err)
 	}
 }

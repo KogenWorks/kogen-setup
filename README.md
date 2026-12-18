@@ -55,9 +55,14 @@ available, and Git author identity configured, run:
 The stack name must match `^[a-z][a-z0-9-]*$`; the app name must match
 `^[a-z][a-z0-9_]*$`. The target is created if missing and refused if non-empty.
 Generation fetches `https://stack.menu/generators/<stack>.json` and reads the
-`commands` of the first entry of `starting_points`, replacing every `{{app}}`
-with the app name. Use `generate --menu <prefix> <stack> <app> <dir>` to select
-another menu prefix; the URL is the prefix followed by the stack and `.json`.
+selected entry of `starting_points`, replacing every `{{app}}` with the app
+name. Use `generate [--menu <prefix>] [--starting-point <n>] <stack> <app> <dir> [-- <generator-flag>...]`
+to select another menu prefix (the URL is the prefix followed by the stack and
+`.json`), choose a 1-based starting point (default `1`), or pass extra generator
+flags after `--`. Each extra generator flag is shell-quoted as a single literal
+argument and appended to the first (`create`) command of the selected starting
+point after `{{app}}` substitution. An out-of-range or non-numeric
+`--starting-point` exits 2 before the target is created or any command runs.
 Commands run through the shell, with output on stderr.
 
 A commands object must provide nonblank `create`, `build`, `test` and `run`
@@ -70,8 +75,8 @@ follow the Phoenix flow: commands start in the target directory, and a command
 beginning with `cd ` changes the directory for subsequent commands without
 running a process.
 
-A four-command recipe may declare `run_ready` alongside `commands` in the first
-starting point, for example `{"url":"http://127.0.0.1:8080/","body":"ok"}`.
+A four-command recipe may declare `run_ready` alongside `commands` in the
+selected starting point, for example `{"url":"http://127.0.0.1:8080/","body":"ok"}`.
 The `"url"` must be HTTP with a literal loopback IP and an explicit port from
 1 to 65535; `"body"` must be a string. Invalid declarations fail before the
 target is created or any command runs. Without `run_ready`, `run` completes as a
