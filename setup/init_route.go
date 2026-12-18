@@ -156,12 +156,14 @@ func initExternalConverse(ctx context.Context, s *sys.Session, home string, role
 	}
 	var a executor.Executor
 	root := s.Cwd
+	guardCheckout := false
 	switch role.Executor {
 	case project.ExecutorAntigravity:
 		// Discovery consumes only the committed inputs supplied in the brief.
 		root = dir
 		a = antigravity.New()
 	case project.ExecutorClaudeCode:
+		guardCheckout = true
 		token, _ := provider.ClaudeCodeToken(home)
 		exe, err := os.Executable()
 		if err != nil {
@@ -171,8 +173,23 @@ func initExternalConverse(ctx context.Context, s *sys.Session, home string, role
 	default:
 		return InitProposal{}, nil, sys.Fail("provider", "selection_required", "unsupported discovery executor", 4)
 	}
+	var guard *checkoutGuard
+	if guardCheckout {
+		guard, err = newCheckoutGuard(root, s.Env)
+		if err != nil {
+			return InitProposal{}, nil, err
+		}
+	}
 	body, _ := json.Marshal(input)
 	session, err := a.Start(ctx, executor.Task{Role: executor.RoleShape, Root: root, Home: home, Dir: dir, Model: role.Model, Effort: role.Effort, Schema: schema, Brief: executor.Brief{Stable: InitInstructions(), Dynamic: string(body)}}, nil)
+	if guard != nil {
+		if guardErr := guard.check(); guardErr != nil {
+			if session != nil {
+				session.Close()
+			}
+			return InitProposal{}, nil, guardErr
+		}
+	}
 	if err != nil {
 		return InitProposal{}, nil, err
 	}
@@ -184,6 +201,11 @@ func initExternalConverse(ctx context.Context, s *sys.Session, home string, role
 		problems = nil
 		result, err := session.Round(ctx, executor.Input{Feedback: feedback})
 		rounds = append(rounds, result.Usage)
+		if guard != nil {
+			if guardErr := guard.check(); guardErr != nil {
+				return InitProposal{}, rounds, guardErr
+			}
+		}
 		if err != nil {
 			if role.Executor == project.ExecutorAntigravity {
 				return InitProposal{}, rounds, sys.Fail("provider", "executor_failed", "Antigravity discovery failed: "+err.Error(), 4)
