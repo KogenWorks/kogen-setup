@@ -3,13 +3,9 @@ package setup
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/KogenAI/kogen-coordinator/project"
@@ -34,17 +30,12 @@ func TestInitRouteChild(t *testing.T) {
 }
 
 func TestInitSelectedRoutePersistsModelsAndTracksThem(t *testing.T) {
-	openCode, ok := provider.Lookup("opencode-go")
-	if !ok || len(openCode.Models) == 0 {
-		t.Fatal("OpenCode Go has no catalog model")
-	}
 	tests := []struct {
 		name        string
 		role        project.Role
 		buildEffort string
 	}{
 		{"claude-code", project.Role{Executor: project.ExecutorClaudeCode, Model: "claude-sonnet-5-5", Effort: "high"}, "medium"},
-		{"opencode-go", project.Role{Provider: "opencode-go", Model: openCode.Models[0], Effort: "high"}, "default"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -60,28 +51,10 @@ func TestInitSelectedRoutePersistsModelsAndTracksThem(t *testing.T) {
 			f.write("README.md", "fixture\n")
 			f.commitAll("first")
 
-			var calls atomic.Int32
-			if tc.name == "claude-code" {
-				installInitClaudeStub(t, f.home)
-			} else {
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					calls.Add(1)
-					w.Header().Set("Content-Type", "application/json")
-					fmt.Fprintf(w, `{"id":"chatcmpl-fixture","choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"submit_configuration","arguments":"{\"setup\":[],\"fix\":[],\"checks\":[],\"protect\":[]}"}}]},"finish_reason":"tool_calls"}],"model":%q,"usage":{"prompt_tokens":1,"completion_tokens":1}}`, tc.role.Model)
-				}))
-				t.Cleanup(server.Close)
-				for i, value := range f.env {
-					if strings.HasPrefix(value, "KOGEN_PROVIDER_URL=") {
-						f.env[i] = "KOGEN_PROVIDER_URL=" + server.URL
-					}
-				}
-			}
+			installInitClaudeStub(t, f.home)
 			f.env = append(f.env, "KOGEN_INIT_ROUTE="+tc.name)
 			if code, out, diag, err := f.run(""); code != 0 || err != nil {
 				t.Fatalf("Init exit %d: %v\nstdout: %s\nstderr: %s", code, err, out, diag)
-			}
-			if tc.name == "opencode-go" && calls.Load() != 1 {
-				t.Fatalf("OpenCode Go provider got %d discovery requests, want 1", calls.Load())
 			}
 
 			lineup, err := project.LoadModels(f.repo)

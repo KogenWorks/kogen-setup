@@ -13,7 +13,7 @@ if (require.main === module) {
   m.filename = file; m.paths = module.paths;
   m._compile(source.slice(0, source.indexOf(marker)) + '\nmodule.exports={fixture,success,stopped};\n', file);
   (async () => {
-    for (const route of ['chatgpt','supergrok','opencode-go','anthropic','claude-code']) {
+    for (const route of ['chatgpt','supergrok','anthropic','claude-code']) {
       process.env.INIT_QUALIFY = route;
       const o = await m.exports.fixture(route);
       assert.equal(o.result.exit, 0, `${route}: ${JSON.stringify(o)}`);

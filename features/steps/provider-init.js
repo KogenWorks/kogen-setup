@@ -82,7 +82,8 @@ async function fixture(routes, mode = 'fresh', selection = '') {
       else cred={provider:route,api_key:route==='claude-code'?'fixture-token':'fixture-key'};
       put(path.join(home,'.kogen/credentials',route+'.json'),JSON.stringify(cred));
     }
-    put(path.join(home,'.kogen/claude-code/2.1.318/claude'),claudeSource,0o700);
+    const claudeJS=path.join(home,'.kogen/claude-code/2.1.318/claude.js');put(claudeJS,claudeSource);
+    put(path.join(home,'.kogen/claude-code/2.1.318/claude'),`#!/bin/sh\nexec '${process.execPath}' '${claudeJS}' "$@"\n`,0o700);
     let original = null;
     if(mode==='existing'||mode==='leftover') {
       original='version: 1\ncommands:\n  setup: []\n  fix: []\n  checks: []\n  acceptance:\n    run: null\n    steps_dir: null\nprotect: []\nmodels:\n  shape:\n    provider: supergrok\n    model: grok-4.7\n    effort: high\n  build:\n    executor: native\n    model: gpt-6.1-sol\n    effort: medium\n  review:\n    executor: claude-code\n    model: claude-sonnet-5-5\n    effort: high\n    max_rounds: 3\n';
@@ -104,7 +105,7 @@ async function fixture(routes, mode = 'fresh', selection = '') {
 function success(o, route, checkRoles=true) {
   assert.equal(o.child.code,0,JSON.stringify(o));assert.equal(o.result.exit,0);assert.equal(o.result.error,'');assert.equal(o.result.loadError,'');
   assert.equal(o.count,2);assert.notEqual(o.before,o.after);assert.equal(o.status,'');assert.equal(o.subject,'Add Kogen configuration');
-  assert.deepEqual(o.files.sort(),['.gitignore','.kogen/project.yaml','features/steps/README.md'].sort());assert.equal(o.bridge,true);
+  assert.deepEqual(o.files.sort(),['.gitignore','.kogen/models.yaml','.kogen/project.yaml','features/steps/README.md'].sort());assert.equal(o.bridge,true);
   const cfg=o.result.config;
   assert.deepEqual(cfg.Setup,['npm ci --no-audit --no-fund']);
   assert.deepEqual(cfg.Checks.map(c=>c.Name),['test','pass']);

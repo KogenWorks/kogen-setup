@@ -41,6 +41,7 @@ func qualify(s *sys.Session, route string) error {
 }
 func main() {
  if len(os.Args)>1 && os.Args[1]==claudecode.HookSubcommand { os.Exit(claudecode.RunHook(os.Args[2:], os.Stdin, os.Stdout, os.Stderr)) }
+ if size,ok:=claudecode.RuntimeSize();ok{if e:=os.Truncate(claudecode.RuntimePath(os.Getenv("HOME")),size);e!=nil{panic(e)}}
  s:=sys.NewWith(os.Environ(),os.Args[1]);s.Stdout,s.Stderr=os.Stdout,os.Stderr
  code:=0;var err error
  if route:=os.Getenv("INIT_QUALIFY");route!="" {err=qualify(s,route);if err!=nil{code=1}} else {

@@ -112,9 +112,6 @@ func (r initRoute) models() map[string]project.Role {
 		effort := "high"
 		if name == "build" {
 			effort = "medium"
-			if r.name == "opencode-go" {
-				effort = "default"
-			}
 		}
 		role := project.Role{Provider: r.name, Model: r.model, Effort: effort}
 		if r.name == project.ExecutorClaudeCode || r.name == project.ExecutorAntigravity {
