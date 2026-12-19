@@ -23,7 +23,7 @@ var makefile string
 
 var placeholder = regexp.MustCompile(`{{.*?}}`)
 var stackName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-var appName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+var appName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 var hostname = regexp.MustCompile(`(?m)^([\t ]*)hostname: "localhost",[\t ]*$`)
 
 func requireDirectory(path string) error {
@@ -177,7 +177,7 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		return 2, "", fmt.Errorf("unsupported stack: %s", stack)
 	}
 	if !appName.MatchString(app) {
-		return 2, "", fmt.Errorf("app name must match ^[a-z][a-z0-9_]*$")
+		return 2, "", fmt.Errorf("app name may contain only ASCII letters, digits, underscores and hyphens, and must start with a letter or digit")
 	}
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(s.Cwd, dir)

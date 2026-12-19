@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -85,10 +86,21 @@ func TestRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name, stack, app string
 		nonempty         bool
+		checkAppErr      bool
 	}{
-		{"stack", "../other", "app", false},
-		{"name", "elixir-phoenix-liveview", "Bad; name", false},
-		{"nonempty", "elixir-phoenix-liveview", "app", true},
+		{"stack", "../other", "app", false, false},
+		{"name", "elixir-phoenix-liveview", "Bad; name", false, true},
+		{"space", "elixir-phoenix-liveview", "Bad Name", false, true},
+		{"quote", "elixir-phoenix-liveview", "Bad'Name", false, true},
+		{"double_quote", "elixir-phoenix-liveview", `Bad"Name`, false, true},
+		{"slash", "elixir-phoenix-liveview", "Bad/Name", false, true},
+		{"dollar", "elixir-phoenix-liveview", "Bad$Name", false, true},
+		{"empty", "elixir-phoenix-liveview", "", false, true},
+		{"leading_hyphen", "elixir-phoenix-liveview", "-app", false, true},
+		{"leading_underscore", "elixir-phoenix-liveview", "_app", false, true},
+		{"trailing_newline", "elixir-phoenix-liveview", "app\n", false, true},
+		{"non_ascii", "elixir-phoenix-liveview", "café", false, true},
+		{"nonempty", "elixir-phoenix-liveview", "app", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, log := fixture(t)
@@ -106,7 +118,18 @@ func TestRefusals(t *testing.T) {
 				w.WriteHeader(http.StatusInternalServerError)
 			}))
 			if exit != 2 || path != "" || err == nil {
-				t.Fatalf("result: %d %q %v", exit, path, err)
+				t.Fatalf("result: got exit=%d path=%q err=%v; want exit=2 path=\"\" err!=nil", exit, path, err)
+			}
+			if tc.checkAppErr {
+				msg := err.Error()
+				if strings.Contains(msg, "^[a-z][a-z0-9_]*$") {
+					t.Errorf("error got %q; must not cite retired lowercase-only pattern", msg)
+				}
+				for _, want := range []string{"ASCII letters", "digits", "underscores", "hyphens"} {
+					if !strings.Contains(msg, want) {
+						t.Errorf("error got %q; want mention of %q", msg, want)
+					}
+				}
 			}
 			if _, err := os.Stat(log); !os.IsNotExist(err) {
 				t.Fatalf("command ran: %v", err)
@@ -117,6 +140,73 @@ func TestRefusals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSafeAppNamesReachGeneratorUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		name, stack, app string
+	}{
+		{"capitalised", "swift-swiftui-ios", "ProbeApp"},
+		{"lowercase_underscore", "swift-swiftui-ios", "probe_app"},
+		{"digit_and_hyphen", "elixir-phoenix-liveview", "0-App_1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, log := fixture(t)
+			commands := map[string]string{
+				"create": `mkdir -p {{app}}; printf 'create %s\n' {{app}} >> "$LOG"`,
+				"build":  `printf 'build %s\n' {{app}} >> "$LOG"`,
+				"test":   `printf 'test %s\n' {{app}} >> "$LOG"`,
+				"run":    `printf 'run %s\n' {{app}} >> "$LOG"`,
+			}
+			prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/generators/"+tc.stack+".json" {
+					t.Errorf("request path: got %q, want %q", r.URL.Path, "/generators/"+tc.stack+".json")
+				}
+				json.NewEncoder(w).Encode(map[string]any{"starting_points": []any{map[string]any{"commands": commands}}})
+			})
+			target := filepath.Join(s.Cwd, "target")
+			exit, path, err := Generate(s, tc.stack, tc.app, target, prefix)
+			wantPath := filepath.Join(target, tc.app)
+			if exit != 0 || err != nil || path != wantPath {
+				t.Fatalf("Generate: got exit=%d path=%q err=%v; want exit=0 path=%q err=nil", exit, path, err, wantPath)
+			}
+			data, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "create " + tc.app + "\nbuild " + tc.app + "\ntest " + tc.app + "\nrun " + tc.app + "\n"
+			if string(data) != want {
+				t.Fatalf("commands: got %q, want %q", string(data), want)
+			}
+		})
+	}
+}
+
+func TestGeneratorRefusalIsPrintedOnStderr(t *testing.T) {
+	s, log := fixture(t)
+	var stderr bytes.Buffer
+	s.Stderr = &stderr
+	const genErr = "swift-gen: invalid app name RejectMe"
+	commands := map[string]string{
+		"create": `printf 'create %s\n' {{app}} >> "$LOG"; printf '%s\n' '` + genErr + `' >&2; exit 3`,
+		"build":  `printf 'build %s\n' {{app}} >> "$LOG"`,
+		"test":   `printf 'test %s\n' {{app}} >> "$LOG"`,
+		"run":    `printf 'run %s\n' {{app}} >> "$LOG"`,
+	}
+	prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"starting_points": []any{map[string]any{"commands": commands}}})
+	})
+	exit, path, err := Generate(s, "swift-swiftui-ios", "RejectMe", filepath.Join(s.Cwd, "target"), prefix)
+	if exit == 0 || path != "" || err == nil {
+		t.Fatalf("Generate: got exit=%d path=%q err=%v; want non-zero exit, empty path, err!=nil", exit, path, err)
+	}
+	if !strings.Contains(stderr.String(), genErr) {
+		t.Errorf("stderr: got %q; want substring %q", stderr.String(), genErr)
+	}
+	data, readErr := os.ReadFile(log)
+	if readErr != nil || string(data) != "create RejectMe\n" {
+		t.Fatalf("commands: got %q err=%v; want %q", string(data), readErr, "create RejectMe\n")
 	}
 }
 

@@ -52,8 +52,8 @@ available, and Git author identity configured, run:
 ./kogen-setup /path/to/empty-target/my_app
 ```
 
-The stack name must match `^[a-z][a-z0-9-]*$`; the app name must match
-`^[a-z][a-z0-9_]*$`. The target is created if missing and refused if non-empty.
+The stack name must match `^[a-z][a-z0-9-]*$`; the app name must be
+shell-safe: ASCII letters, digits, underscores and hyphens, starting with a letter or digit. The target is created if missing and refused if non-empty.
 Generation fetches `https://stack.menu/generators/<stack>.json` and reads the
 selected entry of `starting_points`, replacing every `{{app}}` with the app
 name. Use `generate [--menu <prefix>] [--starting-point <n>] --generator-help <stack>`
