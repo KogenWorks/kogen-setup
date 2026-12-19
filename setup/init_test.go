@@ -803,7 +803,6 @@ func TestInitConfiguresAProjectWithoutChecksAndAddsTheBridge(t *testing.T) {
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Note: Kogen gives its models README.md only; it does not read CLAUDE.md, .cursor/rules",
 		"Commit: {sha8} Add Kogen configuration",
-		initNoChecksWarning,
 		initNextChecks)
 	for _, line := range []string{
 		"kogen: detecting the project's commands",
@@ -956,7 +955,6 @@ func TestInitLeavesOutSetupThatCannotRunTwiceOnTheSameTree(t *testing.T) {
 		"Left out: setup-1 (mkdir seeded) is not repeatable: its second run failed with status 1; setup-2 (echo run >> runs.txt) is not repeatable: its second run changed runs.txt",
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Add Kogen configuration",
-		initNoChecksWarning,
 		initNextChecks)
 	if f.exists("seeded") || f.exists("runs.txt") {
 		t.Fatal("setup ran in the working tree")
@@ -979,7 +977,6 @@ func TestInitSetupThatFailsIsLeftOut(t *testing.T) {
 		"Left out: setup-1 (exit 4) failed with status 4; fails (exit 7) failed with status 7",
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Add Kogen configuration",
-		initNoChecksWarning,
 		initNextChecks)
 	cfg := f.config()
 	// Without a passing check nothing is protected; a passing fixer is kept.
@@ -1069,7 +1066,6 @@ func TestInitNamesUnexecutableProgramOnTheLeftOutLine(t *testing.T) {
 		"Left out: setup-1 (./prepare.sh) failed with status 126: ./prepare.sh could not be run (permission denied); script (./check.sh) failed with status 126: ./check.sh could not be run (permission denied)",
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Add Kogen configuration",
-		initNoChecksWarning,
 		initNextChecks)
 }
 
@@ -1089,7 +1085,6 @@ func TestInitNamesMissingProgramOnTheLeftOutLine(t *testing.T) {
 		"Left out: setup-1 (definitely-missing-tool) failed with status 127: definitely-missing-tool was not found on this machine; missing (definitely-missing-tool --version) failed with status 127: definitely-missing-tool was not found on this machine",
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Add Kogen configuration",
-		initNoChecksWarning,
 		initNextChecks)
 }
 
@@ -1193,7 +1188,6 @@ func TestInitReportsAnExistingRunnerThatDoesNotStart(t *testing.T) {
 		"Protect: none",
 		"Acceptance: not configured: the runner check failed with status 1",
 		"Commit: {sha8} Add Kogen configuration",
-		initNoChecksWarning,
 		initNextAcceptance, initNextChecks)
 	if f.exists("features/steps/README.md") {
 		t.Fatal("added the bridge next to an existing runner")
@@ -1215,7 +1209,6 @@ func TestInitBridgeThatWritesNoReportIsNotAdded(t *testing.T) {
 		"Protect: none",
 		"Acceptance: not configured: the runner check wrote no report",
 		"Commit: {sha8} Add Kogen configuration",
-		initNoChecksWarning,
 		initNextAcceptance, initNextChecks)
 	if f.exists("features/steps/README.md") || !reflect.DeepEqual(f.commitFiles(), []string{".gitignore", ".kogen/models.yaml", ".kogen/project.yaml"}) {
 		t.Fatalf("files %v", f.commitFiles())
@@ -2737,7 +2730,7 @@ func TestInitConverseReadFileBeforeSubmit(t *testing.T) {
 	if !strings.Contains(out, "Checks: build\n") {
 		t.Fatalf("stdout:\n%s", out)
 	}
-	if strings.Contains(out, initNoChecksWarning) {
+	if strings.Contains(out, "Warning:") {
 		t.Fatalf("unexpected zero-check warning when build check passed:\n%s", out)
 	}
 

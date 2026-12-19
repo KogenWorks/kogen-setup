@@ -8,10 +8,9 @@ import (
 )
 
 const (
-	noChecksWarning = "Warning: no checks configured for this repository"
-	nextAcceptance  = "Next: set commands.acceptance in .kogen/project.yaml"
-	nextChecks      = "Next: add the project's checks to commands.checks in .kogen/project.yaml"
-	stepsReadme     = "Cucumber step definitions for Kogen acceptance scenarios.\n"
+	nextAcceptance = "Next: set commands.acceptance in .kogen/project.yaml"
+	nextChecks     = "Next: add the project's checks to commands.checks in .kogen/project.yaml"
+	stepsReadme    = "Cucumber step definitions for Kogen acceptance scenarios.\n"
 )
 
 // bridge is the acceptance configuration of the Cucumber bridge Init adds.
@@ -71,7 +70,6 @@ func TestInitWritesTheConfigurationAndTheBridgeInOneCommit(t *testing.T) {
 		"Protect: none",
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Add Kogen configuration",
-		noChecksWarning,
 		nextChecks)
 	equal(t, "project.yaml", f.read(project.ConfigPath), selectedChatGPT(&project.Config{Acceptance: bridge()}))
 	equal(t, "models.yaml", f.read(project.ModelsPath), strings.ReplaceAll(project.ModelsTemplate(), ":\n    model:", ":\n    provider: chatgpt\n    model:"))

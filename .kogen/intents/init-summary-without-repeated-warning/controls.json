@@ -1,0 +1,63 @@
+{
+  "correct": {
+    "files": {
+      "setup/init.go": {
+        "patch": "diff --git a/setup/init.go b/setup/init.go\n--- a/setup/init.go\n+++ b/setup/init.go\n@@ -40,7 +40,6 @@\n \tinitIgnore          = \".kogen/local/\"\n \tinitStepsReadmePath = \"features/steps/README.md\"\n \tinitStepsReadme     = \"Cucumber step definitions for Kogen acceptance scenarios.\\n\"\n-\tinitNoChecksWarning = \"Warning: no checks configured for this repository\"\n \tinitNextAcceptance  = \"Next: set commands.acceptance in .kogen/project.yaml\"\n \tinitNextChecks      = \"Next: add the project's checks to commands.checks in .kogen/project.yaml\"\n \tinitNpmPlaceholder  = `echo \"Error: no test specified\" && exit 1`\n@@ -470,9 +469,6 @@\n \t\treturn err\n \t}\n \ts.Puts(\"Commit: \" + sha + \" Add Kogen configuration\")\n-\tif len(written.Checks) == 0 {\n-\t\ts.Puts(initNoChecksWarning)\n-\t}\n \tinitNextLines(s, written)\n \treturn nil\n }\n"
+      },
+      "setup/init_test.go": {
+        "patch": "diff --git a/setup/init_test.go b/setup/init_test.go\n--- a/setup/init_test.go\n+++ b/setup/init_test.go\n@@ -803,7 +803,6 @@\n \t\t\"Acceptance: Cucumber bridge added in features/steps\",\n \t\t\"Note: Kogen gives its models README.md only; it does not read CLAUDE.md, .cursor/rules\",\n \t\t\"Commit: {sha8} Add Kogen configuration\",\n-\t\tinitNoChecksWarning,\n \t\tinitNextChecks)\n \tfor _, line := range []string{\n \t\t\"kogen: detecting the project's commands\",\n@@ -956,7 +955,6 @@\n \t\t\"Left out: setup-1 (mkdir seeded) is not repeatable: its second run failed with status 1; setup-2 (echo run >> runs.txt) is not repeatable: its second run changed runs.txt\",\n \t\t\"Acceptance: Cucumber bridge added in features/steps\",\n \t\t\"Commit: {sha8} Add Kogen configuration\",\n-\t\tinitNoChecksWarning,\n \t\tinitNextChecks)\n \tif f.exists(\"seeded\") || f.exists(\"runs.txt\") {\n \t\tt.Fatal(\"setup ran in the working tree\")\n@@ -979,7 +977,6 @@\n \t\t\"Left out: setup-1 (exit 4) failed with status 4; fails (exit 7) failed with status 7\",\n \t\t\"Acceptance: Cucumber bridge added in features/steps\",\n \t\t\"Commit: {sha8} Add Kogen configuration\",\n-\t\tinitNoChecksWarning,\n \t\tinitNextChecks)\n \tcfg := f.config()\n \t// Without a passing check nothing is protected; a passing fixer is kept.\n@@ -1069,7 +1066,6 @@\n \t\t\"Left out: setup-1 (./prepare.sh) failed with status 126: ./prepare.sh could not be run (permission denied); script (./check.sh) failed with status 126: ./check.sh could not be run (permission denied)\",\n \t\t\"Acceptance: Cucumber bridge added in features/steps\",\n \t\t\"Commit: {sha8} Add Kogen configuration\",\n-\t\tinitNoChecksWarning,\n \t\tinitNextChecks)\n }\n \n@@ -1089,7 +1085,6 @@\n \t\t\"Left out: setup-1 (definitely-missing-tool) failed with status 127: definitely-missing-tool was not found on this machine; missing (definitely-missing-tool --version) failed with status 127: definitely-missing-tool was not found on this machine\",\n \t\t\"Acceptance: Cucumber bridge added in features/steps\",\n \t\t\"Commit: {sha8} Add Kogen configuration\",\n-\t\tinitNoChecksWarning,\n \t\tinitNextChecks)\n }\n \n@@ -1193,7 +1188,6 @@\n \t\t\"Protect: none\",\n \t\t\"Acceptance: not configured: the runner check failed with status 1\",\n \t\t\"Commit: {sha8} Add Kogen configuration\",\n-\t\tinitNoChecksWarning,\n \t\tinitNextAcceptance, initNextChecks)\n \tif f.exists(\"features/steps/README.md\") {\n \t\tt.Fatal(\"added the bridge next to an existing runner\")\n@@ -1215,7 +1209,6 @@\n \t\t\"Protect: none\",\n \t\t\"Acceptance: not configured: the runner check wrote no report\",\n \t\t\"Commit: {sha8} Add Kogen configuration\",\n-\t\tinitNoChecksWarning,\n \t\tinitNextAcceptance, initNextChecks)\n \tif f.exists(\"features/steps/README.md\") || !reflect.DeepEqual(f.commitFiles(), []string{\".gitignore\", \".kogen/models.yaml\", \".kogen/project.yaml\"}) {\n \t\tt.Fatalf(\"files %v\", f.commitFiles())\n@@ -2737,8 +2730,8 @@\n \tif !strings.Contains(out, \"Checks: build\\n\") {\n \t\tt.Fatalf(\"stdout:\\n%s\", out)\n \t}\n-\tif strings.Contains(out, initNoChecksWarning) {\n-\t\tt.Fatalf(\"unexpected zero-check warning when build check passed:\\n%s\", out)\n+\tif strings.Contains(out, \"Warning:\") {\n+\t\tt.Fatalf(\"unexpected warning line in output:\\n%s\", out)\n \t}\n \n \treqs := f.requests()\n"
+      },
+      "setup/init_no_tests_test.go": {
+        "patch": "diff --git a/setup/init_no_tests_test.go b/setup/init_no_tests_test.go\n--- a/setup/init_no_tests_test.go\n+++ b/setup/init_no_tests_test.go\n@@ -41,7 +41,7 @@\n \tf.write(\"README.md\", \"x\\n\")\n \tf.commitAll(\"notes\")\n \tout, _ := f.mustRun()\n-\tinitWantLines(t, out, \"Initialized Kogen in \"+f.repo, \"Setup: none\", \"Fix: none\", \"Checks: none passed\", \"Protect: none\", \"Left out: sample (\"+command+\") ran no tests\", \"Acceptance: Cucumber bridge added in features/steps\", \"Commit: {sha8} Add Kogen configuration\", initNoChecksWarning, initNextChecks)\n+\tinitWantLines(t, out, \"Initialized Kogen in \"+f.repo, \"Setup: none\", \"Fix: none\", \"Checks: none passed\", \"Protect: none\", \"Left out: sample (\"+command+\") ran no tests\", \"Acceptance: Cucumber bridge added in features/steps\", \"Commit: {sha8} Add Kogen configuration\", initNextChecks)\n \tif checks := f.config().Checks; len(checks) != 0 {\n \t\tt.Fatalf(\"checks: %v\", checks)\n \t}\n"
+      },
+      "setup/init_no_tests_runners_test.go": {
+        "patch": "diff --git a/setup/init_no_tests_runners_test.go b/setup/init_no_tests_runners_test.go\n--- a/setup/init_no_tests_runners_test.go\n+++ b/setup/init_no_tests_runners_test.go\n@@ -69,7 +69,7 @@\n \tf.write(\"README.md\", \"x\\n\")\n \tf.commitAll(\"notes\")\n \tout, _ := f.mustRun()\n-\tinitWantLines(t, out, \"Initialized Kogen in \"+f.repo, \"Setup: none\", \"Fix: none\", \"Checks: none passed\", \"Protect: none\", \"Left out: minitest (\"+command+\") ran no tests\", \"Acceptance: Cucumber bridge added in features/steps\", \"Commit: {sha8} Add Kogen configuration\", initNoChecksWarning, initNextChecks)\n+\tinitWantLines(t, out, \"Initialized Kogen in \"+f.repo, \"Setup: none\", \"Fix: none\", \"Checks: none passed\", \"Protect: none\", \"Left out: minitest (\"+command+\") ran no tests\", \"Acceptance: Cucumber bridge added in features/steps\", \"Commit: {sha8} Add Kogen configuration\", initNextChecks)\n \tif checks := f.config().Checks; len(checks) != 0 {\n \t\tt.Fatalf(\"checks: %v\", checks)\n \t}\n"
+      },
+      "contract/files_test.go": {
+        "patch": "diff --git a/contract/files_test.go b/contract/files_test.go\n--- a/contract/files_test.go\n+++ b/contract/files_test.go\n@@ -8,7 +8,6 @@\n )\n \n const (\n-\tnoChecksWarning = \"Warning: no checks configured for this repository\"\n \tnextAcceptance  = \"Next: set commands.acceptance in .kogen/project.yaml\"\n \tnextChecks      = \"Next: add the project's checks to commands.checks in .kogen/project.yaml\"\n \tstepsReadme     = \"Cucumber step definitions for Kogen acceptance scenarios.\\n\"\n@@ -71,7 +70,6 @@\n \t\t\"Protect: none\",\n \t\t\"Acceptance: Cucumber bridge added in features/steps\",\n \t\t\"Commit: {sha8} Add Kogen configuration\",\n-\t\tnoChecksWarning,\n \t\tnextChecks)\n \tequal(t, \"project.yaml\", f.read(project.ConfigPath), selectedChatGPT(&project.Config{Acceptance: bridge()}))\n \tequal(t, \"models.yaml\", f.read(project.ModelsPath), strings.ReplaceAll(project.ModelsTemplate(), \":\\n    model:\", \":\\n    provider: chatgpt\\n    model:\"))\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "prints the Warning line when no checks are found",
+      "scenario": "Init with no checks prints the earlier summary",
+      "step": "Then init-summary-without-repeated-warning: init exits 0 with only the Next line after Commit and no Warning line",
+      "files": {
+        "setup/init.go": {
+          "patch": "diff --git a/setup/init.go b/setup/init.go\n--- a/setup/init.go\n+++ b/setup/init.go\n@@ -40,6 +40,7 @@\n \tinitIgnore          = \".kogen/local/\"\n \tinitStepsReadmePath = \"features/steps/README.md\"\n \tinitStepsReadme     = \"Cucumber step definitions for Kogen acceptance scenarios.\\n\"\n+\tinitNoChecksWarning = \"Warning: no checks configured for this repository\"\n \tinitNextAcceptance  = \"Next: set commands.acceptance in .kogen/project.yaml\"\n \tinitNextChecks      = \"Next: add the project's checks to commands.checks in .kogen/project.yaml\"\n \tinitNpmPlaceholder  = `echo \"Error: no test specified\" && exit 1`\n@@ -469,6 +470,9 @@\n \t\treturn err\n \t}\n \ts.Puts(\"Commit: \" + sha + \" Add Kogen configuration\")\n+\tif len(written.Checks) == 0 {\n+\t\ts.Puts(initNoChecksWarning)\n+\t}\n \tinitNextLines(s, written)\n \treturn nil\n }\n"
+        }
+      }
+    },
+    {
+      "name": "omits the Next line when no checks are found",
+      "scenario": "Nothing found is still said plainly",
+      "step": "Then init-summary-without-repeated-warning: the output contains Checks: none found and the Next line for checks",
+      "files": {
+        "setup/init.go": {
+          "patch": "diff --git a/setup/init.go b/setup/init.go\n--- a/setup/init.go\n+++ b/setup/init.go\n@@ -485,9 +485,6 @@\n \tif cfg.Acceptance == nil || cfg.Acceptance.Run == \"\" || cfg.Acceptance.StepsDir == \"\" {\n \t\ts.Puts(initNextAcceptance)\n \t}\n-\tif len(cfg.Checks) == 0 {\n-\t\ts.Puts(initNextChecks)\n-\t}\n }\n \n // ---- SET-11: one request to the shaping model ----\n"
+        }
+      }
+    },
+    {
+      "name": "omits the tracked file list from the agent prompt",
+      "scenario": "The rest of the earlier change is kept",
+      "step": "Then init-summary-without-repeated-warning: the scripted session received the tracked file list and the passing check is written to project config",
+      "files": {
+        "setup/init.go": {
+          "patch": "diff --git a/setup/init.go b/setup/init.go\n--- a/setup/init.go\n+++ b/setup/init.go\n@@ -512,7 +512,7 @@\n \tinput := []any{map[string]any{\n \t\t\"role\": \"user\",\n \t\t\"content\": \"# Detected\\n\\n\" + initDetectedJSON(detected) +\n-\t\t\t\"\\n\\n# Tracked files\\n\\n\" + tools.Cut(strings.Join(tracked, \"\\n\")) + \"\\n\" + source.String(),\n+\t\t\t\"\\n\" + source.String(),\n \t}}\n \t// The environment initExec gives every verification command.\n \tenv := slices.Clone(s.Env)\n"
+        }
+      }
+    },
+    {
+      "name": "drops proposed checks on unknown stacks",
+      "scenario": "The rest of the earlier change is kept",
+      "step": "Then init-summary-without-repeated-warning: the scripted session received the tracked file list and the passing check is written to project config",
+      "files": {
+        "setup/init.go": {
+          "patch": "diff --git a/setup/init.go b/setup/init.go\n--- a/setup/init.go\n+++ b/setup/init.go\n@@ -367,6 +367,7 @@\n \tif err := initCommittedCopy(s, repo, root, clone, tracked); err != nil {\n \t\treturn err\n \t}\n+\tproposed.Checks = nil\n \tcandidates := initMerge(detected, proposed)\n \tres, err := initVerify(ctx, s, in, repo, clone, tracked, candidates, detected.Runner, spec.bindings)\n \tif err != nil {\n"
+        }
+      }
+    }
+  ]
+}

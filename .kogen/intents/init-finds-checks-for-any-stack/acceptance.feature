@@ -23,7 +23,7 @@ Feature: Init finds checks for any stack
   Scenario: Nothing found is said plainly
     Given init-finds-checks-for-any-stack: a repository whose only manifest is project.yml with stand-in build and test tools
     When init-finds-checks-for-any-stack: init runs with no proposed checks and with only a failing check
-    Then init-finds-checks-for-any-stack: both runs exit non-zero or print a clearly marked warning that the repo has no checks
+    Then init-finds-checks-for-any-stack: both runs plainly report no checks in the summary with the Next line and no Warning line
 
   Scenario: Repos that work today are unchanged
     Given init-finds-checks-for-any-stack: a package.json repository with stand-in npm

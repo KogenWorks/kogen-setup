@@ -40,7 +40,6 @@ const (
 	initIgnore          = ".kogen/local/"
 	initStepsReadmePath = "features/steps/README.md"
 	initStepsReadme     = "Cucumber step definitions for Kogen acceptance scenarios.\n"
-	initNoChecksWarning = "Warning: no checks configured for this repository"
 	initNextAcceptance  = "Next: set commands.acceptance in .kogen/project.yaml"
 	initNextChecks      = "Next: add the project's checks to commands.checks in .kogen/project.yaml"
 	initNpmPlaceholder  = `echo "Error: no test specified" && exit 1`
@@ -470,9 +469,6 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 		return err
 	}
 	s.Puts("Commit: " + sha + " Add Kogen configuration")
-	if len(written.Checks) == 0 {
-		s.Puts(initNoChecksWarning)
-	}
 	initNextLines(s, written)
 	return nil
 }

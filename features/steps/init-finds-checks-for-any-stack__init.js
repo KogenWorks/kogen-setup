@@ -42,11 +42,20 @@ function checkLeftOutFailure(summary, name, run, status) {
   assert.ok(leftOut.includes(expected), `Left out line did not include ${JSON.stringify(expected)}:\n${leftOut}`);
 }
 
-function checkNoChecksPlainlyReported(exitCode, summary) {
-  const hasWarning = /^Warning:.*\bno checks\b/im.test(summary);
+function checkNoChecksPlainlyReported(exitCode, summary, expectedChecksLine) {
+  assert.equal(exitCode, 0, `expected exit 0, got ${exitCode}\nsummary:\n${summary}`);
+  const lines = summary.split('\n');
   assert.ok(
-    exitCode !== 0 || hasWarning,
-    `expected non-zero exit or a Warning line stating there are no checks; got exit ${exitCode} and summary:\n${summary}`
+    lines.includes(expectedChecksLine),
+    `expected ${JSON.stringify(expectedChecksLine)} in summary:\n${summary}`
+  );
+  assert.ok(
+    lines.includes("Next: add the project's checks to commands.checks in .kogen/project.yaml"),
+    `expected Next line for commands.checks in summary:\n${summary}`
+  );
+  assert.ok(
+    !lines.some((line) => line.startsWith('Warning:')),
+    `did not expect a Warning: line in summary:\n${summary}`
   );
 }
 
@@ -62,15 +71,15 @@ if (process.argv[2] === '--control') {
       input: [{ type: 'function_call_output', call_id: 'call_read_1', output: 'name: Demo\ntargets:\n  Demo:\n' }],
     },
   ];
-  const goodSummary = 'Initialized Kogen in /repo\nChecks: none found\nLeft out: test (xcodebuild test -scheme Demo) failed with status 65\nWarning: no checks configured for this repository\n';
+  const goodSummary = "Initialized Kogen in /repo\nChecks: none found\nLeft out: test (xcodebuild test -scheme Demo) failed with status 65\nNext: add the project's checks to commands.checks in .kogen/project.yaml\n";
 
   if (mode === 'good') {
     try {
       checkChecksConfigured(goodCfg, [{ name: 'build', run: 'xcodebuild build -scheme Demo' }], ['test']);
       checkAgentVisibility(goodReqs, ['project.yml', 'Sources/App.swift', 'Tests/AppTests.swift'], 'project.yml', 'name: Demo');
       checkLeftOutFailure(goodSummary, 'test', 'xcodebuild test -scheme Demo', 65);
-      checkNoChecksPlainlyReported(0, goodSummary);
-      checkNoChecksPlainlyReported(1, 'Checks: none found\n');
+      checkNoChecksPlainlyReported(0, goodSummary, 'Checks: none found');
+      checkNoChecksPlainlyReported(0, "Initialized Kogen in /repo\nChecks: none passed\nNext: add the project's checks to commands.checks in .kogen/project.yaml\n", 'Checks: none passed');
       console.log('accepted');
     } catch (e) {
       console.error(e.message);
@@ -83,7 +92,9 @@ if (process.argv[2] === '--control') {
       () => checkAgentVisibility([goodReqs[0]], ['project.yml'], 'project.yml', 'name: Demo'),
       () => checkAgentVisibility([{ ...goodReqs[0], tools: [{ name: 'submit_configuration' }] }, goodReqs[1]], ['project.yml'], 'project.yml', 'name: Demo'),
       () => checkLeftOutFailure('Initialized Kogen in /repo\nChecks: build\n', 'test', 'xcodebuild test -scheme Demo', 65),
-      () => checkNoChecksPlainlyReported(0, 'Initialized Kogen in /repo\nChecks: none found\nNext: add the project\'s checks to commands.checks in .kogen/project.yaml\n'),
+      () => checkNoChecksPlainlyReported(0, "Initialized Kogen in /repo\nChecks: none found\nWarning: no checks configured for this repository\nNext: add the project's checks to commands.checks in .kogen/project.yaml\n", 'Checks: none found'),
+      () => checkNoChecksPlainlyReported(0, 'Initialized Kogen in /repo\nChecks: none found\n', 'Checks: none found'),
+      () => checkNoChecksPlainlyReported(0, "Initialized Kogen in /repo\nNext: add the project's checks to commands.checks in .kogen/project.yaml\n", 'Checks: none found'),
     ];
     let allRejected = true;
     for (const fn of mutations) {
@@ -454,9 +465,9 @@ if (process.argv[2] === '--control') {
     checkLeftOutFailure(this.res.stderr, 'test', 'xcodebuild test -scheme Demo', 65);
   });
 
-  Then('init-finds-checks-for-any-stack: both runs exit non-zero or print a clearly marked warning that the repo has no checks', function () {
-    checkNoChecksPlainlyReported(this.noneProposedRes.exit, this.noneProposedRes.stderr);
-    checkNoChecksPlainlyReported(this.nonePassedRes.exit, this.nonePassedRes.stderr);
+  Then('init-finds-checks-for-any-stack: both runs plainly report no checks in the summary with the Next line and no Warning line', function () {
+    checkNoChecksPlainlyReported(this.noneProposedRes.exit, this.noneProposedRes.stderr, 'Checks: none found');
+    checkNoChecksPlainlyReported(this.nonePassedRes.exit, this.nonePassedRes.stderr, 'Checks: none passed');
   });
 
   Then('init-finds-checks-for-any-stack: both known-stack repositories receive their unchanged configurations', function () {
