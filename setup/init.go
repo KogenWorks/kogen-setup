@@ -40,6 +40,7 @@ const (
 	initIgnore          = ".kogen/local/"
 	initStepsReadmePath = "features/steps/README.md"
 	initStepsReadme     = "Cucumber step definitions for Kogen acceptance scenarios.\n"
+	initNoChecksWarning = "Warning: no checks configured for this repository"
 	initNextAcceptance  = "Next: set commands.acceptance in .kogen/project.yaml"
 	initNextChecks      = "Next: add the project's checks to commands.checks in .kogen/project.yaml"
 	initNpmPlaceholder  = `echo "Error: no test specified" && exit 1`
@@ -358,7 +359,7 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 	spec := initDiscoverSpec(repo, head, tracked, manifests)
 	quintAvailable := initQuintAvailable(in.Tools)
 	detected.Checks = append(detected.Checks, spec.checks(quintAvailable, detected.Checks)...)
-	proposed, err := initAsk(ctx, s, in, route, home, root, detected, tracked, sources, manifests)
+	proposed, err := initAsk(ctx, s, in, route, home, root, repo, head, detected, tracked, sources, manifests)
 	if err != nil {
 		return err
 	}
@@ -469,6 +470,9 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 		return err
 	}
 	s.Puts("Commit: " + sha + " Add Kogen configuration")
+	if len(written.Checks) == 0 {
+		s.Puts(initNoChecksWarning)
+	}
 	initNextLines(s, written)
 	return nil
 }
@@ -492,7 +496,7 @@ func initNextLines(s *sys.Session, cfg *project.Config) {
 
 // ---- SET-11: one request to the shaping model ----
 
-func initAsk(ctx context.Context, s *sys.Session, in InitInput, route initRoute, home, root string, detected project.Detected, tracked []string, sources, manifests map[string]string) (InitProposal, error) {
+func initAsk(ctx context.Context, s *sys.Session, in InitInput, route initRoute, home, root string, repo *git.Repo, head string, detected project.Detected, tracked []string, sources, manifests map[string]string) (InitProposal, error) {
 	role := route.models()["shape"]
 	s.Progress(fmt.Sprintf("kogen: asking %s/%s about the project's commands", role.Model, role.Effort))
 	t0 := time.Now()
@@ -540,7 +544,7 @@ func initAsk(ctx context.Context, s *sys.Session, in InitInput, route initRoute,
 		requestSession.Stdout, requestSession.Stderr = s.Stdout, s.Stderr
 		requestCtx, cancel := context.WithCancel(ctx)
 		stop := context.AfterFunc(s.Context(), cancel)
-		proposal, usage, err = initConverse(requestCtx, requestSession, in, provider.Role{Provider: role.Provider, Model: role.Model, Effort: role.Effort, BaseURL: role.BaseURL}, input, ctxInfo)
+		proposal, usage, err = initConverse(requestCtx, requestSession, in, provider.Role{Provider: role.Provider, Model: role.Model, Effort: role.Effort, BaseURL: role.BaseURL}, input, ctxInfo, repo, head)
 		stop()
 		cancel()
 		if interrupted := s.Err(); interrupted != nil {
@@ -638,14 +642,42 @@ func initInvalidError(problems []string) *sys.Error {
 	return e
 }
 
-// initConverse asks, and asks once more with the correction when the answer is missing or
-// invalid; a second failure ends init (provider/init_invalid).
-func initConverse(ctx context.Context, s *sys.Session, in InitInput, role provider.Role, input []any, vctx InitContext) (InitProposal, provider.Usage, error) {
+// initReadTrackedFile returns the committed bytes of a tracked relative path at HEAD, or an
+// error: string when the path is empty, absolute, escaping, or not tracked at HEAD.
+func initReadTrackedFile(repo *git.Repo, head string, tracked []string, rawPath string) string {
+	if rawPath == "" {
+		return "error: path is required"
+	}
+	if strings.ContainsRune(rawPath, 0) {
+		return "error: invalid path"
+	}
+	if strings.HasPrefix(rawPath, "/") || filepath.IsAbs(rawPath) {
+		return "error: path must be relative to the repository root"
+	}
+	clean := path.Clean(rawPath)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "error: path escapes repository root"
+	}
+	if !slices.Contains(tracked, clean) {
+		return "error: file is not tracked at HEAD: " + rawPath
+	}
+	text, ok := repo.Show(head, clean)
+	if !ok {
+		return "error: could not read committed file at HEAD: " + clean
+	}
+	return text
+}
+
+// initConverse asks, answers read_file calls against committed tracked files at HEAD, and asks
+// once more with the correction when the answer is missing or invalid; a second failure ends
+// init (provider/init_invalid).
+func initConverse(ctx context.Context, s *sys.Session, in InitInput, role provider.Role, input []any, vctx InitContext, repo *git.Repo, head string) (InitProposal, provider.Usage, error) {
 	var usage provider.Usage
-	defs := agent.AsAny(InitToolDefinitions(SubmitConfigurationTool))
+	defs := agent.AsAny(InitToolDefinitions(SubmitConfigurationTool, tools.ReadFileTool))
 	// The setup conversation has no records of its own; its cache identity lives as long as it.
 	cacheID := newCacheID()
-	for attempt := 1; ; attempt++ {
+	invalidAttempts := 0
+	for {
 		resp, err := in.Client.Respond(ctx, s, conversationRequest(provider.Request{
 			Role: role, Instructions: InitInstructions(), Input: input, Tools: defs,
 		}, cacheID), nil)
@@ -653,31 +685,61 @@ func initConverse(ctx context.Context, s *sys.Session, in InitInput, role provid
 			return InitProposal{}, usage, err
 		}
 		usage = usage.Add(resp.Usage)
-		var call *tools.Call
-		for _, c := range tools.Calls(resp.Items) {
-			if c.Name == SubmitConfigurationTool {
+		calls := tools.Calls(resp.Items)
+		var submitCall *tools.Call
+		hasReadFile := false
+		for _, c := range calls {
+			if c.Name == SubmitConfigurationTool && submitCall == nil {
 				c := c
-				call = &c
-				break
+				submitCall = &c
+			} else if c.Name == tools.ReadFileTool {
+				hasReadFile = true
 			}
 		}
-		var problems []string
-		if call != nil {
-			var proposal InitProposal
-			proposal, problems = Validate(call.Args(), vctx)
+		if submitCall != nil {
+			proposal, problems := Validate(submitCall.Args(), vctx)
 			if len(problems) == 0 {
 				return proposal, usage, nil
 			}
+			invalidAttempts++
+			if invalidAttempts == 2 {
+				return InitProposal{}, usage, initInvalidError(problems)
+			}
+			input = append(slices.Clone(input), tools.Replay(resp.Items)...)
+			for _, c := range calls {
+				switch c.Name {
+				case SubmitConfigurationTool:
+					input = append(input, toolOutput(c, "invalid: "+strings.Join(problems, "; ")))
+				case tools.ReadFileTool:
+					rawPath, _ := c.Args()["path"].(string)
+					input = append(input, toolOutput(c, initReadTrackedFile(repo, head, vctx.Tracked, rawPath)))
+				default:
+					input = append(input, toolOutput(c, "error: unknown tool: "+c.Name))
+				}
+			}
+			continue
 		}
-		if attempt == 2 {
-			return InitProposal{}, usage, initInvalidError(problems)
+		if hasReadFile {
+			input = append(slices.Clone(input), tools.Replay(resp.Items)...)
+			for _, c := range calls {
+				if c.Name == tools.ReadFileTool {
+					rawPath, _ := c.Args()["path"].(string)
+					input = append(input, toolOutput(c, initReadTrackedFile(repo, head, vctx.Tracked, rawPath)))
+				} else {
+					input = append(input, toolOutput(c, "error: unknown tool: "+c.Name))
+				}
+			}
+			continue
+		}
+		invalidAttempts++
+		if invalidAttempts == 2 {
+			return InitProposal{}, usage, initInvalidError(nil)
 		}
 		input = append(slices.Clone(input), tools.Replay(resp.Items)...)
-		if call == nil {
-			input = append(input, map[string]any{"role": "user", "content": "Answer by calling submit_configuration."})
-		} else {
-			input = append(input, toolOutput(*call, "invalid: "+strings.Join(problems, "; ")))
+		for _, c := range calls {
+			input = append(input, toolOutput(c, "error: unknown tool: "+c.Name))
 		}
+		input = append(input, map[string]any{"role": "user", "content": "Answer by calling submit_configuration."})
 	}
 }
 

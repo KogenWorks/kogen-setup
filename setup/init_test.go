@@ -19,9 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KogenAI/kogen-coordinator/git"
 	"github.com/KogenAI/kogen-coordinator/project"
 	"github.com/KogenAI/kogen-loop/provider"
 	"github.com/KogenAI/kogen-loop/sys"
+	"github.com/KogenAI/kogen-loop/tools"
 	"github.com/KogenAI/kogen-verification/verify"
 )
 
@@ -801,6 +803,7 @@ func TestInitConfiguresAProjectWithoutChecksAndAddsTheBridge(t *testing.T) {
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Note: Kogen gives its models README.md only; it does not read CLAUDE.md, .cursor/rules",
 		"Commit: {sha8} Add Kogen configuration",
+		initNoChecksWarning,
 		initNextChecks)
 	for _, line := range []string{
 		"kogen: detecting the project's commands",
@@ -838,9 +841,9 @@ func TestInitConfiguresAProjectWithoutChecksAndAddsTheBridge(t *testing.T) {
 	if !strings.Contains(string(body), `README.md`) || !strings.Contains(string(body), "# notes") || strings.Contains(string(body), "be nice") {
 		t.Fatalf("request body: %s", body)
 	}
-	tools := req[0]["tools"].([]any)
-	if len(tools) != 1 || tools[0].(map[string]any)["name"] != "submit_configuration" {
-		t.Fatalf("tools %v", tools)
+	reqTools := req[0]["tools"].([]any)
+	if len(reqTools) != 2 || reqTools[0].(map[string]any)["name"] != SubmitConfigurationTool || reqTools[1].(map[string]any)["name"] != tools.ReadFileTool {
+		t.Fatalf("tools %v", reqTools)
 	}
 	// The shaping prompt leads the conversation as the developer message.
 	if text := initText(initInput(req[0])[0]); !strings.HasPrefix(text, "You configure Kogen for an existing software project.") || text != InitInstructions() {
@@ -953,6 +956,7 @@ func TestInitLeavesOutSetupThatCannotRunTwiceOnTheSameTree(t *testing.T) {
 		"Left out: setup-1 (mkdir seeded) is not repeatable: its second run failed with status 1; setup-2 (echo run >> runs.txt) is not repeatable: its second run changed runs.txt",
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Add Kogen configuration",
+		initNoChecksWarning,
 		initNextChecks)
 	if f.exists("seeded") || f.exists("runs.txt") {
 		t.Fatal("setup ran in the working tree")
@@ -975,6 +979,7 @@ func TestInitSetupThatFailsIsLeftOut(t *testing.T) {
 		"Left out: setup-1 (exit 4) failed with status 4; fails (exit 7) failed with status 7",
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Add Kogen configuration",
+		initNoChecksWarning,
 		initNextChecks)
 	cfg := f.config()
 	// Without a passing check nothing is protected; a passing fixer is kept.
@@ -1064,6 +1069,7 @@ func TestInitNamesUnexecutableProgramOnTheLeftOutLine(t *testing.T) {
 		"Left out: setup-1 (./prepare.sh) failed with status 126: ./prepare.sh could not be run (permission denied); script (./check.sh) failed with status 126: ./check.sh could not be run (permission denied)",
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Add Kogen configuration",
+		initNoChecksWarning,
 		initNextChecks)
 }
 
@@ -1083,6 +1089,7 @@ func TestInitNamesMissingProgramOnTheLeftOutLine(t *testing.T) {
 		"Left out: setup-1 (definitely-missing-tool) failed with status 127: definitely-missing-tool was not found on this machine; missing (definitely-missing-tool --version) failed with status 127: definitely-missing-tool was not found on this machine",
 		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Add Kogen configuration",
+		initNoChecksWarning,
 		initNextChecks)
 }
 
@@ -1186,6 +1193,7 @@ func TestInitReportsAnExistingRunnerThatDoesNotStart(t *testing.T) {
 		"Protect: none",
 		"Acceptance: not configured: the runner check failed with status 1",
 		"Commit: {sha8} Add Kogen configuration",
+		initNoChecksWarning,
 		initNextAcceptance, initNextChecks)
 	if f.exists("features/steps/README.md") {
 		t.Fatal("added the bridge next to an existing runner")
@@ -1207,6 +1215,7 @@ func TestInitBridgeThatWritesNoReportIsNotAdded(t *testing.T) {
 		"Protect: none",
 		"Acceptance: not configured: the runner check wrote no report",
 		"Commit: {sha8} Add Kogen configuration",
+		initNoChecksWarning,
 		initNextAcceptance, initNextChecks)
 	if f.exists("features/steps/README.md") || !reflect.DeepEqual(f.commitFiles(), []string{".gitignore", ".kogen/models.yaml", ".kogen/project.yaml"}) {
 		t.Fatalf("files %v", f.commitFiles())
@@ -2641,5 +2650,118 @@ func TestInitValidatePackageRunnerServers(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func initReadFileCall(callID, relPath string) initSSE {
+	b, _ := json.Marshal(map[string]any{"path": relPath})
+	call := map[string]any{"type": "function_call", "id": "fc_" + callID, "call_id": callID, "name": tools.ReadFileTool, "arguments": string(b), "status": "completed"}
+	return func(w http.ResponseWriter) {
+		io.WriteString(w, initFrame(map[string]any{"type": "response.output_item.done", "output_index": 0, "item": call}))
+		io.WriteString(w, initFrame(map[string]any{"type": "response.completed", "response": initUsage()}))
+	}
+}
+
+func TestInitReadTrackedFile(t *testing.T) {
+	parallel(t)
+	f := initNewFx(t, false)
+	f.write("project.yml", "name: Committed\n")
+	f.write("Sources/App.swift", "struct App {}\n")
+	f.commitAll("initial")
+	// Working-tree edits and untracked files must not be visible.
+	f.write("project.yml", "name: DirtyWorkingTree\n")
+	f.write("untracked.txt", "secret\n")
+
+	repo, err := git.Open(f.repo, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := repo.Head()
+	tracked, _, err := initTrackedManifests(repo, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name    string
+		path    string
+		want    string
+		wantErr bool
+	}{
+		{name: "tracked root file reads committed HEAD", path: "project.yml", want: "name: Committed\n"},
+		{name: "dot-slash tracked path", path: "./project.yml", want: "name: Committed\n"},
+		{name: "tracked nested file", path: "Sources/App.swift", want: "struct App {}\n"},
+		{name: "empty path rejected", path: "", wantErr: true},
+		{name: "absolute path rejected", path: "/etc/passwd", wantErr: true},
+		{name: "dot rejected", path: ".", wantErr: true},
+		{name: "dotdot rejected", path: "..", wantErr: true},
+		{name: "escaping path rejected", path: "../outside.txt", wantErr: true},
+		{name: "nested escaping path rejected", path: "Sources/../../outside.txt", wantErr: true},
+		{name: "untracked file rejected", path: "untracked.txt", wantErr: true},
+		{name: "missing file rejected", path: "does-not-exist.yml", wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := initReadTrackedFile(repo, head, tracked, tc.path)
+			if tc.wantErr {
+				if !strings.HasPrefix(got, "error:") {
+					t.Fatalf("got %q, want error: prefix", got)
+				}
+				return
+			}
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInitConverseReadFileBeforeSubmit(t *testing.T) {
+	parallel(t)
+	// Two read_file turns (including one rejected untracked read) followed by an invalid
+	// submit_configuration and then a valid submit_configuration must succeed without
+	// read_file turns consuming the 2-attempt submission retry limit.
+	f := initNewFx(t, true,
+		initReadFileCall("call_read_1", "project.yml"),
+		initReadFileCall("call_read_2", "untracked.txt"),
+		initSubmit(map[string]any{"setup": []any{}, "fix": []any{}, "checks": initCheckList("Bad_Name", "true"), "protect": []any{}}),
+		initSubmit(map[string]any{"setup": []any{}, "fix": []any{}, "checks": initCheckList("build", "test -f project.yml"), "protect": []any{}}),
+	)
+	f.write("project.yml", "name: Demo\n")
+	f.write("Sources/App.swift", "struct App {}\n")
+	f.commitAll("demo")
+	f.write("project.yml", "name: Uncommitted\n")
+	f.write("untracked.txt", "not committed\n")
+
+	out, _ := f.mustRun()
+	if !strings.Contains(out, "Checks: build\n") {
+		t.Fatalf("stdout:\n%s", out)
+	}
+	if strings.Contains(out, initNoChecksWarning) {
+		t.Fatalf("unexpected zero-check warning when build check passed:\n%s", out)
+	}
+
+	reqs := f.requests()
+	if len(reqs) != 4 {
+		t.Fatalf("got %d requests, want 4", len(reqs))
+	}
+	reqTools := reqs[0]["tools"].([]any)
+	if len(reqTools) != 2 || reqTools[0].(map[string]any)["name"] != SubmitConfigurationTool || reqTools[1].(map[string]any)["name"] != tools.ReadFileTool {
+		t.Fatalf("tools = %v, want [%s %s]", reqTools, SubmitConfigurationTool, tools.ReadFileTool)
+	}
+	// Request 2 must carry the committed HEAD bytes of project.yml for call_read_1.
+	req2JSON, _ := json.Marshal(reqs[1])
+	if !strings.Contains(string(req2JSON), "name: Demo") || strings.Contains(string(req2JSON), "Uncommitted") {
+		t.Fatalf("second request did not deliver committed project.yml: %s", req2JSON)
+	}
+	// Request 3 must carry an error: output for untracked.txt.
+	req3JSON, _ := json.Marshal(reqs[2])
+	if !strings.Contains(string(req3JSON), "error:") || strings.Contains(string(req3JSON), "not committed") {
+		t.Fatalf("third request did not reject untracked.txt with error: %s", req3JSON)
+	}
+	cfg := f.config()
+	wantChecks := []project.Check{{Name: "build", Run: "test -f project.yml"}}
+	if !reflect.DeepEqual(cfg.Checks, wantChecks) {
+		t.Fatalf("checks = %v, want %v", cfg.Checks, wantChecks)
 	}
 }

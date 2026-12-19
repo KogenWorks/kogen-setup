@@ -7,6 +7,7 @@ import (
 
 	"github.com/KogenAI/kogen-coordinator/project"
 	"github.com/KogenAI/kogen-executor/agent"
+	"github.com/KogenAI/kogen-loop/tools"
 	"github.com/KogenAI/kogen-setup/setup"
 )
 
@@ -26,18 +27,20 @@ func TestInitAsksTheShapingModelOnceWithTheSubmitTool(t *testing.T) {
 	equal(t, "effort", reasoning["effort"], any(role.Effort))
 	equal(t, "instructions", req[0]["instructions"], any(setup.InitInstructions()))
 
-	tools, _ := req[0]["tools"].([]any)
-	equal(t, "tools", len(tools), 1)
+	reqTools, _ := req[0]["tools"].([]any)
+	equal(t, "tools", len(reqTools), 2)
 	var defs []map[string]any
-	raw, _ := json.Marshal(agent.AsAny(setup.InitToolDefinitions(setup.SubmitConfigurationTool)))
+	raw, _ := json.Marshal(agent.AsAny(setup.InitToolDefinitions(setup.SubmitConfigurationTool, tools.ReadFileTool)))
 	if err := json.Unmarshal(raw, &defs); err != nil {
 		t.Fatal(err)
 	}
-	got := tools[0].(map[string]any)
-	equal(t, "tool", got["name"], any(setup.SubmitConfigurationTool))
-	for _, k := range []string{"name", "description", "parameters"} {
-		if !reflect.DeepEqual(got[k], defs[0][k]) {
-			t.Fatalf("tool %s = %v, want %v", k, got[k], defs[0][k])
+	for i, wantName := range []string{setup.SubmitConfigurationTool, tools.ReadFileTool} {
+		got := reqTools[i].(map[string]any)
+		equal(t, "tool", got["name"], any(wantName))
+		for _, k := range []string{"name", "description", "parameters"} {
+			if !reflect.DeepEqual(got[k], defs[i][k]) {
+				t.Fatalf("tool[%d] %s = %v, want %v", i, k, got[k], defs[i][k])
+			}
 		}
 	}
 	equal(t, "submit tool name", setup.SubmitConfigurationTool, "submit_configuration")

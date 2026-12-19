@@ -69,7 +69,7 @@ func TestInitNoTestsRunnersBothRuns(t *testing.T) {
 	f.write("README.md", "x\n")
 	f.commitAll("notes")
 	out, _ := f.mustRun()
-	initWantLines(t, out, "Initialized Kogen in "+f.repo, "Setup: none", "Fix: none", "Checks: none passed", "Protect: none", "Left out: minitest ("+command+") ran no tests", "Acceptance: Cucumber bridge added in features/steps", "Commit: {sha8} Add Kogen configuration", initNextChecks)
+	initWantLines(t, out, "Initialized Kogen in "+f.repo, "Setup: none", "Fix: none", "Checks: none passed", "Protect: none", "Left out: minitest ("+command+") ran no tests", "Acceptance: Cucumber bridge added in features/steps", "Commit: {sha8} Add Kogen configuration", initNoChecksWarning, initNextChecks)
 	if checks := f.config().Checks; len(checks) != 0 {
 		t.Fatalf("checks: %v", checks)
 	}

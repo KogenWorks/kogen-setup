@@ -56,6 +56,7 @@ Feature: Init reports why a protect path was left out after verification
       Left out: test (npm run test) failed with status 1; t (npm test) failed with status 1
       Acceptance: Cucumber bridge added in features/steps
       Commit: {sha8} Add Kogen configuration
+      Warning: no checks configured for this repository
       Next: add the project's checks to commands.checks in .kogen/project.yaml
       """
     And k-setup-protect-left-out-reason: the committed protect list is:
