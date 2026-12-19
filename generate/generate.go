@@ -229,23 +229,15 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 	if len(commands) == 0 {
 		return 1, "", fmt.Errorf("%s: missing commands", address)
 	}
-	four := !named && len(commands) == 4
-	if four {
-		for i, command := range commands {
-			if strings.TrimSpace(command) == "" {
-				return 1, "", fmt.Errorf("missing command: %s", []string{"create", "build", "test", "run"}[i])
-			}
-		}
-	}
 	var ready *runReady
-	if (named || four) && selected.RunReady != nil && string(selected.RunReady) != "null" {
+	if named && selected.RunReady != nil && string(selected.RunReady) != "null" {
 		ready, err = parseRunReady(selected.RunReady)
 		if err != nil {
 			return 1, "", err
 		}
 	}
 	flagTarget := 0
-	if !named && !four {
+	if !named {
 		for i, command := range commands {
 			if !strings.HasPrefix(command, "cd ") && strings.Contains(command, "{{app}}") {
 				flagTarget = i
@@ -290,10 +282,10 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 			exit = interrupted.ExitCode()
 		}
 	}()
-	if named || four {
+	if named {
 		for i, command := range commands {
 			cwd := root
-			if i == 0 || four {
+			if i == 0 {
 				cwd = dir
 			}
 			if i == 3 && ready != nil {
@@ -329,6 +321,12 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		if err = run(command, cwd); err != nil {
 			return 1, "", err
 		}
+	}
+	if err = requireDirectory(root); err != nil {
+		return 1, "", err
+	}
+	if stack != "elixir-phoenix-liveview" {
+		return 0, root, nil
 	}
 	if err = os.WriteFile(filepath.Join(root, "Makefile"), []byte(makefile), 0o644); err != nil {
 		return 1, "", err

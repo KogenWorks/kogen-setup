@@ -1,0 +1,61 @@
+{
+  "correct": {
+    "files": {
+      "generate/generate.go": {
+        "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -229,23 +229,15 @@\n \tif len(commands) == 0 {\n \t\treturn 1, \"\", fmt.Errorf(\"%s: missing commands\", address)\n \t}\n-\tfour := !named && len(commands) == 4\n-\tif four {\n-\t\tfor i, command := range commands {\n-\t\t\tif strings.TrimSpace(command) == \"\" {\n-\t\t\t\treturn 1, \"\", fmt.Errorf(\"missing command: %s\", []string{\"create\", \"build\", \"test\", \"run\"}[i])\n-\t\t\t}\n-\t\t}\n-\t}\n \tvar ready *runReady\n-\tif (named || four) && selected.RunReady != nil && string(selected.RunReady) != \"null\" {\n+\tif named && selected.RunReady != nil && string(selected.RunReady) != \"null\" {\n \t\tready, err = parseRunReady(selected.RunReady)\n \t\tif err != nil {\n \t\t\treturn 1, \"\", err\n \t\t}\n \t}\n \tflagTarget := 0\n-\tif !named && !four {\n+\tif !named {\n \t\tfor i, command := range commands {\n \t\t\tif !strings.HasPrefix(command, \"cd \") && strings.Contains(command, \"{{app}}\") {\n \t\t\t\tflagTarget = i\n@@ -290,10 +282,10 @@\n \t\t\texit = interrupted.ExitCode()\n \t\t}\n \t}()\n-\tif named || four {\n+\tif named {\n \t\tfor i, command := range commands {\n \t\t\tcwd := root\n-\t\t\tif i == 0 || four {\n+\t\t\tif i == 0 {\n \t\t\t\tcwd = dir\n \t\t\t}\n \t\t\tif i == 3 && ready != nil {\n@@ -330,6 +322,12 @@\n \t\t\treturn 1, \"\", err\n \t\t}\n \t}\n+\tif err = requireDirectory(root); err != nil {\n+\t\treturn 1, \"\", err\n+\t}\n+\tif stack != \"elixir-phoenix-liveview\" {\n+\t\treturn 0, root, nil\n+\t}\n \tif err = os.WriteFile(filepath.Join(root, \"Makefile\"), []byte(makefile), 0o644); err != nil {\n \t\treturn 1, \"\", err\n \t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "four unnamed commands still treated as create build test run",
+      "scenario": "Four unnamed commands whose first does not create the app generate the app",
+      "step": "Then generate-runs-unnamed-commands-in-order: generate exits 0 and returns the app path",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -229,15 +229,23 @@\n \tif len(commands) == 0 {\n \t\treturn 1, \"\", fmt.Errorf(\"%s: missing commands\", address)\n \t}\n+\tfour := !named && len(commands) == 4\n+\tif four {\n+\t\tfor i, command := range commands {\n+\t\t\tif strings.TrimSpace(command) == \"\" {\n+\t\t\t\treturn 1, \"\", fmt.Errorf(\"missing command: %s\", []string{\"create\", \"build\", \"test\", \"run\"}[i])\n+\t\t\t}\n+\t\t}\n+\t}\n \tvar ready *runReady\n-\tif named && selected.RunReady != nil && string(selected.RunReady) != \"null\" {\n+\tif (named || four) && selected.RunReady != nil && string(selected.RunReady) != \"null\" {\n \t\tready, err = parseRunReady(selected.RunReady)\n \t\tif err != nil {\n \t\t\treturn 1, \"\", err\n \t\t}\n \t}\n \tflagTarget := 0\n-\tif !named {\n+\tif !named && !four {\n \t\tfor i, command := range commands {\n \t\t\tif !strings.HasPrefix(command, \"cd \") && strings.Contains(command, \"{{app}}\") {\n \t\t\t\tflagTarget = i\n@@ -282,10 +290,10 @@\n \t\t\texit = interrupted.ExitCode()\n \t\t}\n \t}()\n-\tif named {\n+\tif named || four {\n \t\tfor i, command := range commands {\n \t\t\tcwd := root\n-\t\t\tif i == 0 {\n+\t\t\tif i == 0 || four {\n \t\t\t\tcwd = dir\n \t\t\t}\n \t\t\tif i == 3 && ready != nil {\n@@ -322,12 +330,6 @@\n \t\t\treturn 1, \"\", err\n \t\t}\n \t}\n-\tif err = requireDirectory(root); err != nil {\n-\t\treturn 1, \"\", err\n-\t}\n-\tif stack != \"elixir-phoenix-liveview\" {\n-\t\treturn 0, root, nil\n-\t}\n \tif err = os.WriteFile(filepath.Join(root, \"Makefile\"), []byte(makefile), 0o644); err != nil {\n \t\treturn 1, \"\", err\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "caller flags appended to first command instead of creating command",
+      "scenario": "Four unnamed commands whose first does not create the app generate the app",
+      "step": "And generate-runs-unnamed-commands-in-order: the recorded commands ran in order with the last inside the app folder and caller flags only on the creating command",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -237,14 +237,6 @@\n \t\t}\n \t}\n \tflagTarget := 0\n-\tif !named {\n-\t\tfor i, command := range commands {\n-\t\t\tif !strings.HasPrefix(command, \"cd \") && strings.Contains(command, \"{{app}}\") {\n-\t\t\t\tflagTarget = i\n-\t\t\t\tbreak\n-\t\t\t}\n-\t\t}\n-\t}\n \tfor i, command := range commands {\n \t\tcommands[i] = strings.ReplaceAll(command, \"{{app}}\", app)\n \t\tif bad := placeholder.FindString(commands[i]); bad != \"\" {\n"
+        }
+      }
+    },
+    {
+      "name": "phoenix post-processing runs on non-phoenix unnamed lists",
+      "scenario": "Four unnamed commands that each enter the app folder themselves still generate",
+      "step": "Then generate-runs-unnamed-commands-in-order: generate exits 0 and returns the app path",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -325,9 +325,6 @@\n \tif err = requireDirectory(root); err != nil {\n \t\treturn 1, \"\", err\n \t}\n-\tif stack != \"elixir-phoenix-liveview\" {\n-\t\treturn 0, root, nil\n-\t}\n \tif err = os.WriteFile(filepath.Join(root, \"Makefile\"), []byte(makefile), 0o644); err != nil {\n \t\treturn 1, \"\", err\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "named create command skips app directory check before build",
+      "scenario": "Named commands keep their meaning",
+      "step": "And generate-runs-unnamed-commands-in-order: the missing-directory run failed before build ran",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -296,11 +296,6 @@\n \t\t\tif err != nil {\n \t\t\t\treturn 1, \"\", fmt.Errorf(\"%s: %w\", []string{\"create\", \"build\", \"test\", \"run\"}[i], err)\n \t\t\t}\n-\t\t\tif i == 0 {\n-\t\t\t\tif err = requireDirectory(root); err != nil {\n-\t\t\t\t\treturn 1, \"\", err\n-\t\t\t\t}\n-\t\t\t}\n \t\t}\n \t\tif err = requireDirectory(root); err != nil {\n \t\t\treturn 1, \"\", err\n"
+        }
+      }
+    },
+    {
+      "name": "named recipe ignores run_ready declaration",
+      "scenario": "Named commands keep their meaning",
+      "step": "And generate-runs-unnamed-commands-in-order: the readiness server was stopped after answering ready",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -230,7 +230,7 @@\n \t\treturn 1, \"\", fmt.Errorf(\"%s: missing commands\", address)\n \t}\n \tvar ready *runReady\n-\tif named && selected.RunReady != nil && string(selected.RunReady) != \"null\" {\n+\tif false && selected.RunReady != nil && string(selected.RunReady) != \"null\" {\n \t\tready, err = parseRunReady(selected.RunReady)\n \t\tif err != nil {\n \t\t\treturn 1, \"\", err\n"
+        }
+      }
+    }
+  ]
+}

@@ -47,7 +47,6 @@ func TestGenerateRunReadyDeclarations(t *testing.T) {
 		commands any
 	}{
 		{"named", map[string]string{"create": "mkdir {{app}}", "build": "echo build > order", "test": "echo test >> order", "run": "echo run >> order"}},
-		{"four-string", []string{"mkdir {{app}}", "echo build > {{app}}/order", "echo test >> {{app}}/order", "echo run >> {{app}}/order"}},
 	} {
 		for _, tc := range []struct {
 			name, declaration, wantError string

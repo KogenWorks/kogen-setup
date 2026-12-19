@@ -35,7 +35,6 @@ Feature: Generate finishes once the declared service answers
 
     Examples:
       | shape |
-      | list  |
       | named |
 
   Scenario: A service that starts listening only after a long delay still finishes generation
@@ -44,7 +43,7 @@ Feature: Generate finishes once the declared service answers
       """
       {"url":"http://127.0.0.1:<port>/","body":"ok"}
       """
-    And generate-finish-after-service-readiness: a menu server serves a list recipe with commands:
+    And generate-finish-after-service-readiness: a menu server serves a named recipe with commands:
       """
       mkdir {{app}} && echo create >> <log>
       echo build >> <log>
@@ -81,7 +80,7 @@ Feature: Generate finishes once the declared service answers
       """
       {"url":"http://127.0.0.1:<port>/","body":"ok"}
       """
-    And generate-finish-after-service-readiness: a menu server serves a list recipe with commands:
+    And generate-finish-after-service-readiness: a menu server serves a named recipe with commands:
       """
       mkdir {{app}} && echo create >> <log>
       echo build >> <log>
@@ -100,7 +99,7 @@ Feature: Generate finishes once the declared service answers
       """
       {"url":"http://127.0.0.1:<port>/","body":"ok"}
       """
-    And generate-finish-after-service-readiness: a menu server serves a list recipe with commands:
+    And generate-finish-after-service-readiness: a menu server serves a named recipe with commands:
       """
       mkdir {{app}} && echo create >> <log>
       echo build >> <log>
@@ -118,7 +117,7 @@ Feature: Generate finishes once the declared service answers
       """
       {"url":"http://127.0.0.1:<port>/","body":"ok"}
       """
-    And generate-finish-after-service-readiness: a menu server serves a list recipe with commands:
+    And generate-finish-after-service-readiness: a menu server serves a named recipe with commands:
       """
       mkdir {{app}} && echo create >> <log>
       echo build >> <log>
@@ -151,7 +150,7 @@ Feature: Generate finishes once the declared service answers
       """
       {"url":"http://127.0.0.1:<port>/","body":"ok"}
       """
-    And generate-finish-after-service-readiness: a menu server serves a list recipe with commands:
+    And generate-finish-after-service-readiness: a menu server serves a named recipe with commands:
       """
       mkdir {{app}} && echo create >> <log>
       echo build >> <log>
@@ -174,7 +173,7 @@ Feature: Generate finishes once the declared service answers
       """
       {"url":"http://127.0.0.1:<port>/","body":"ok"}
       """
-    And generate-finish-after-service-readiness: a menu server serves a list recipe with commands:
+    And generate-finish-after-service-readiness: a menu server serves a named recipe with commands:
       """
       mkdir {{app}} && echo create >> <log>
       echo build >> <log>
@@ -191,7 +190,7 @@ Feature: Generate finishes once the declared service answers
       """
       <declaration>
       """
-    And generate-finish-after-service-readiness: a menu server serves a list recipe with commands:
+    And generate-finish-after-service-readiness: a menu server serves a named recipe with commands:
       """
       mkdir {{app}} && echo create >> <log>
       echo build >> <log>
@@ -225,7 +224,7 @@ Feature: Generate finishes once the declared service answers
       """
       {"url":"http://127.0.0.1:<port>/","body":"ok"}
       """
-    And generate-finish-after-service-readiness: a menu server serves a list recipe with commands:
+    And generate-finish-after-service-readiness: a menu server serves a named recipe with commands:
       """
       mkdir {{app}} && echo create >> <log>
       echo build >> <log>

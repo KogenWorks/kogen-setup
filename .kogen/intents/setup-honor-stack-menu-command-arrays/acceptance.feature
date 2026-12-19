@@ -25,13 +25,6 @@ Feature: Generate runs the four command strings that stack.menu publishes
       my_app/src/main.rs
       """
 
-  Scenario: A blank command in a four-command entry is rejected before anything is written
-    Given setup-honor-stack-menu-command-arrays: a menu server serves the "rust-cli" entry with its second command replaced by "  "
-    When setup-honor-stack-menu-command-arrays: generate runs with --menu for stack "rust-cli" and app "my_app"
-    Then setup-honor-stack-menu-command-arrays: no command was recorded
-    And setup-honor-stack-menu-command-arrays: no target directory was created
-    And setup-honor-stack-menu-command-arrays: the result is one JSON object with a non-zero exit and an error naming "build"
-
   Scenario: An unsupported placeholder in a four-command entry is rejected before anything is written
     Given setup-honor-stack-menu-command-arrays: a menu server serves the "rust-cli" entry with its fourth command replaced by "echo {{other}}"
     When setup-honor-stack-menu-command-arrays: generate runs with --menu for stack "rust-cli" and app "my_app"
@@ -48,4 +41,3 @@ Feature: Generate runs the four command strings that stack.menu publishes
       cargo build in <target>/my_app
       """
     And setup-honor-stack-menu-command-arrays: the result is one JSON object with a non-zero exit and an error naming "exit 7"
-    And setup-honor-stack-menu-command-arrays: the result is one JSON object with a non-zero exit and an error naming "test"

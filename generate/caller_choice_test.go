@@ -136,11 +136,11 @@ func TestGenerateWithStartingPointRunReady(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"starting_points": []any{
 				map[string]any{
-					"commands":  []string{"mkdir {{app}}", "true", "true", "true"},
+					"commands":  map[string]string{"create": "mkdir {{app}}", "build": "true", "test": "true", "run": "true"},
 					"run_ready": map[string]any{"url": "http://127.0.0.1:99999/", "body": "ok"},
 				},
 				map[string]any{
-					"commands":  []string{"mkdir {{app}}", "true", "true", "true"},
+					"commands":  map[string]string{"create": "mkdir {{app}}", "build": "true", "test": "true", "run": "true"},
 					"run_ready": map[string]any{"url": "not-a-valid-url", "body": "ok"},
 				},
 			},
@@ -321,6 +321,69 @@ func TestGenerateWithSequenceExtraFlagsOnCreatingCommand(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertCheckTrace(t, data, "phx.new my_app --no-mailer\ndeps.get\n", false)
+	})
+
+	t.Run("four unnamed commands with installer and cd", func(t *testing.T) {
+		s, log := fixture(t)
+		mixPath := filepath.Join(s.Cwd, "bin", "mix")
+		orig, err := os.ReadFile(mixPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := string(orig) + `if [ "$1" = deps.get ]; then printf 'deps.get cwd=%s\n' "$(pwd -P)" >> "$LOG"; fi` + "\n"
+		if err := os.WriteFile(mixPath, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]any{
+				"starting_points": []any{
+					map[string]any{"commands": []string{"exit 99"}},
+					map[string]any{"commands": []string{
+						"mix archive.install hex phx_new --force",
+						"mix phx.new {{app}} --no-html --no-assets --install",
+						"cd {{app}}",
+						"mix deps.get",
+					}},
+				},
+			})
+		})
+		exit, path, err := GenerateWith(s, "elixir-phoenix-liveview", "halcyon", "target", prefix, Options{
+			StartingPoint: 2,
+			ExtraFlags:    []string{"--database", "sqlite3", "--no-mailer"},
+		})
+		wantPath := filepath.Join(s.Cwd, "target", "halcyon")
+		if exit != 0 || err != nil || path != wantPath {
+			t.Fatalf("got exit=%d path=%q err=%v; want exit=0 path=%q err=nil", exit, path, err, wantPath)
+		}
+		realPath, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantPrefix := "archive.install hex phx_new --force\nphx.new halcyon --no-html --no-assets --install --database sqlite3 --no-mailer\ndeps.get\ndeps.get cwd=" + realPath + "\n"
+		assertCheckTrace(t, data, wantPrefix, false)
+		if _, err := os.Stat(filepath.Join(path, "Makefile")); err != nil {
+			t.Fatalf("got Makefile stat err=%v; want present", err)
+		}
+		for _, env := range []string{"dev", "test"} {
+			cfg, err := os.ReadFile(filepath.Join(path, "config", env+".exs"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range []string{`System.get_env("PGHOST", "localhost")`, `String.to_integer(System.get_env("PGPORT", "5432"))`} {
+				if !strings.Contains(string(cfg), part) {
+					t.Errorf("config/%s.exs got %q; want substring %q", env, cfg, part)
+				}
+			}
+		}
+		cmd := exec.Command("git", "rev-list", "--count", "HEAD")
+		cmd.Dir = path
+		if out, err := cmd.CombinedOutput(); err != nil || string(out) != "1\n" {
+			t.Fatalf("commits got %q err=%v; want \"1\\n\"", out, err)
+		}
 	})
 }
 

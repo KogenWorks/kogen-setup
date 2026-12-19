@@ -16,9 +16,8 @@ func TestFourCommands(t *testing.T) {
 		replacement, reason, wantLog string
 	}{
 		{name: "success", index: -1},
-		{name: "blank", index: 1, replacement: "  ", reason: "missing command: build"},
 		{name: "placeholder", index: 3, replacement: "echo {{other}}", reason: "{{other}}"},
-		{name: "failure", index: 2, replacement: "exit 7", reason: "test: exit 7", wantLog: "partial"},
+		{name: "failure", index: 2, replacement: "exit 7", reason: "exit 7 exited 7", wantLog: "partial"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, log := fixture(t)

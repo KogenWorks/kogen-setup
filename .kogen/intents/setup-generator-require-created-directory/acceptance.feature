@@ -18,21 +18,6 @@ Feature: Generate requires the app directory the create command promises
     Then setup-generator-require-created-directory: the result is one JSON object with exit 1, a null path and an error naming the app directory
     And setup-generator-require-created-directory: the app directory does not exist
 
-  Scenario: A list recipe whose create command makes no directory stops before build
-    Given setup-generator-require-created-directory: a menu server serves a list recipe with commands:
-      """
-      echo create >> <log>
-      echo build >> <log>
-      echo test >> <log>
-      echo run >> <log>
-      """
-    When setup-generator-require-created-directory: generate runs with --menu for stack "sample-stack" and app "my_app"
-    Then setup-generator-require-created-directory: the commands that ran are exactly:
-      """
-      create
-      """
-    And setup-generator-require-created-directory: the result is one JSON object with exit 1, a null path and an error naming the app directory
-
   Scenario: A named recipe whose create command makes no directory stops before build
     Given setup-generator-require-created-directory: a menu server serves a named recipe with commands:
       """
@@ -60,6 +45,9 @@ Feature: Generate requires the app directory the create command promises
     Then setup-generator-require-created-directory: the commands that ran are exactly:
       """
       create
+      build
+      test
+      run
       """
     And setup-generator-require-created-directory: the result is one JSON object with exit 1, a null path and an error naming the app directory
 

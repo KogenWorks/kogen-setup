@@ -15,11 +15,9 @@ Feature: Generate treats a null run_ready like an omitted one
     And setup-generate-null-run-ready: the run command ran in the generated app
 
     Examples:
-      | form        | declaration |
-      | named       | null        |
-      | four-string | null        |
-      | named       | omitted     |
-      | four-string | omitted     |
+      | form  | declaration |
+      | named | null        |
+      | named | omitted     |
 
   Scenario Outline: A malformed non-null run_ready still fails before anything is created
     Given setup-generate-null-run-ready: a menu server serves a <form> recipe whose run_ready is:
@@ -31,12 +29,8 @@ Feature: Generate treats a null run_ready like an omitted one
     And setup-generate-null-run-ready: no target directory was created
 
     Examples:
-      | form        | declaration                                | error                 |
-      | named       | "ready"                                    | invalid run_ready     |
-      | named       | 5                                          | invalid run_ready     |
-      | named       | {}                                         | invalid run_ready     |
-      | named       | {"url":"http://192.0.2.1:80/","body":"ok"} | invalid run_ready url |
-      | four-string | "ready"                                    | invalid run_ready     |
-      | four-string | 5                                          | invalid run_ready     |
-      | four-string | {}                                         | invalid run_ready     |
-      | four-string | {"url":"http://192.0.2.1:80/","body":"ok"} | invalid run_ready url |
+      | form  | declaration                                | error                 |
+      | named | "ready"                                    | invalid run_ready     |
+      | named | 5                                          | invalid run_ready     |
+      | named | {}                                         | invalid run_ready     |
+      | named | {"url":"http://192.0.2.1:80/","body":"ok"} | invalid run_ready url |

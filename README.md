@@ -66,28 +66,26 @@ to select another menu prefix (the URL is the prefix followed by the stack and
 `.json`), choose a 1-based starting point (default `1`), or pass extra generator
 flags after `--`. Each extra generator flag is shell-quoted as a single literal
 argument and appended after `{{app}}` substitution to the first (`create`)
-command for named and four-command recipes, or to the first non-`cd ` command
-that contained `{{app}}` (falling back to the first command) for sequence-form
-starting points. An out-of-range or non-numeric `--starting-point` exits 2
+command for named recipes, or to the first non-`cd ` command
+that contained `{{app}}` (falling back to the first command) for unnamed lists. An out-of-range or non-numeric `--starting-point` exits 2
 before the target is created or any command runs. Commands run through the
 shell, with output on stderr.
 
-A commands object must provide nonblank `create`, `build`, `test` and `run`
+A commands object (named recipe) must provide nonblank `create`, `build`, `test` and `run`
 strings. They run in that order: `create` in the target directory, and the rest
-in `<target>/<app>`. These generators add no template, configuration rewrite or
-Git repository. A list of exactly four strings supplies `create`, `build`, `test`
-and `run` in that order; all four run in the target directory and likewise add no
-Phoenix template, configuration rewrite or Git repository. Other list lengths
-follow the Phoenix flow: commands start in the target directory, and a command
+in `<target>/<app>`; the app directory must exist after `create`. These generators add no template, configuration rewrite or
+Git repository. An unnamed list of any length, including four, runs in order: commands start in the target directory, and a command
 beginning with `cd ` changes the directory for subsequent commands without
-running a process.
+running a process. After all commands finish the app directory must exist. Only
+`elixir-phoenix-liveview` lists then get the Phoenix flow below; other stacks
+return the app path without a Phoenix template, configuration rewrite or Git repository.
 
-A four-command recipe may declare `run_ready` alongside `commands` in the
+A named recipe may declare `run_ready` alongside `commands` in the
 selected starting point, for example `{"url":"http://127.0.0.1:8080/","body":"ok"}`.
 The `"url"` must be HTTP with a literal loopback IP and an explicit port from
 1 to 65535; `"body"` must be a string. Invalid declarations fail before the
 target is created or any command runs. Without `run_ready`, `run` completes as a
-one-shot command as before; other list lengths ignore the declaration.
+one-shot command as before; unnamed lists ignore the declaration.
 
 Before launching `run`, generation refuses an address already accepting connections.
 It waits without a startup cutoff for a live run process and a direct HTTP 200
@@ -98,7 +96,7 @@ exit code while cleaning up the owned processes.
 
 Commands are fetched and validated before the target is created or any command
 runs. A failed fetch, missing or empty `commands`, a missing or blank named
-command or blank four-string list entry, or a placeholder other than `{{app}}`
+command, or a placeholder other than `{{app}}`
 stops generation with exit 1 and a JSON error naming the reason. Invalid stack names, invalid app names and
 non-empty targets are refused before the fetch. Published generator files without
 commands cannot be generated until they declare them.

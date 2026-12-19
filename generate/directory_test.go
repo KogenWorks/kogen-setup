@@ -46,9 +46,14 @@ func TestRequiredAppDirectory(t *testing.T) {
 				} else if exit != 1 || path != "" || err == nil || !strings.Contains(err.Error(), root) {
 					t.Fatalf("got %d %q %v, want failure naming %s", exit, path, err, root)
 				}
+				wantLog := tc.wantLog
+				if !named {
+					// Unnamed lists run every command before the directory is verified.
+					wantLog = "create\nbuild\ntest\nrun\n"
+				}
 				data, err := os.ReadFile(log)
-				if err != nil || string(data) != tc.wantLog {
-					t.Fatalf("got log %q %v, want %q", data, err, tc.wantLog)
+				if err != nil || string(data) != wantLog {
+					t.Fatalf("got log %q %v, want %q", data, err, wantLog)
 				}
 			})
 		}
