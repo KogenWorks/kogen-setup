@@ -1,7 +1,9 @@
 package generate
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KogenAI/kogen-loop/sys"
 )
@@ -404,6 +407,50 @@ func TestGenerateMenuPrefixSlash(t *testing.T) {
 			}
 			if got := <-paths; got != "/generators/go-cli.json" {
 				t.Errorf("request path: %q; expected %q", got, "/generators/go-cli.json")
+			}
+		})
+	}
+}
+
+func TestFetchMenuTimeout(t *testing.T) {
+	const timeout = 150 * time.Millisecond
+	cases := []struct {
+		name        string
+		partialBody bool
+	}{
+		{name: "silent menu", partialBody: false},
+		{name: "partial body", partialBody: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := fixture(t)
+			release := make(chan struct{})
+			prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+				if tc.partialBody {
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Length", "1000")
+					w.WriteHeader(http.StatusOK)
+					_, _ = io.WriteString(w, `{"starting_points":[`)
+					if f, ok := w.(http.Flusher); ok {
+						f.Flush()
+					}
+				}
+				<-release
+			})
+			t.Cleanup(func() { close(release) })
+			wantAddr := prefix + "sample-stack.json"
+			_, _, exit, err := fetchMenuWithTimeout(s, "sample-stack", prefix, timeout)
+			if exit != 1 {
+				t.Fatalf("got exit=%d, want 1 (err=%v)", exit, err)
+			}
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("got err=%v, want context.DeadlineExceeded", err)
+			}
+			if !strings.Contains(err.Error(), wantAddr) {
+				t.Errorf("got err=%q, want address %q", err.Error(), wantAddr)
+			}
+			if !strings.Contains(err.Error(), timeout.String()) {
+				t.Errorf("got err=%q, want duration %q", err.Error(), timeout.String())
 			}
 		})
 	}

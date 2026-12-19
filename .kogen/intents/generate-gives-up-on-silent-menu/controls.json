@@ -1,0 +1,71 @@
+{
+  "correct": {
+    "files": {
+      "generate/generate.go": {
+        "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -2,6 +2,7 @@\n package generate\n \n import (\n+\t\"context\"\n \t_ \"embed\"\n \t\"encoding/json\"\n \t\"errors\"\n@@ -11,6 +12,7 @@\n \t\"path/filepath\"\n \t\"regexp\"\n \t\"strings\"\n+\t\"time\"\n \n \t\"github.com/KogenAI/kogen-coordinator/git\"\n \t\"github.com/KogenAI/kogen-loop/sys\"\n@@ -70,27 +72,41 @@\n }\n \n+const menuFetchTimeout = 30 * time.Second\n+\n func fetchMenu(s *sys.Session, stack, menu string) (address string, doc menuDocument, exit int, err error) {\n+\treturn fetchMenuWithTimeout(s, stack, menu, menuFetchTimeout)\n+}\n+\n+func fetchMenuWithTimeout(s *sys.Session, stack, menu string, timeout time.Duration) (address string, doc menuDocument, exit int, err error) {\n \taddress = strings.TrimRight(menu, \"/\") + \"/\" + stack + \".json\"\n-\treq, err := http.NewRequestWithContext(s.Context(), http.MethodGet, address, nil)\n+\tctx, cancel := context.WithTimeout(s.Context(), timeout)\n+\tdefer cancel()\n+\treq, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)\n \tif err != nil {\n \t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %w\", address, err)\n \t}\n \tresponse, err := http.DefaultClient.Do(req)\n \tif err != nil {\n \t\tif interrupted := s.Err(); interrupted != nil {\n \t\t\treturn address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted\n \t\t}\n+\t\tif errors.Is(ctx.Err(), context.DeadlineExceeded) {\n+\t\t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: did not answer after %s\", address, timeout)\n+\t\t}\n \t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %w\", address, err)\n \t}\n \tdefer response.Body.Close()\n \tif response.StatusCode != http.StatusOK {\n \t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %s\", address, response.Status)\n \t}\n \tif err := json.NewDecoder(response.Body).Decode(&doc); err != nil {\n \t\tif interrupted := s.Err(); interrupted != nil {\n \t\t\treturn address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted\n \t\t}\n+\t\tif errors.Is(ctx.Err(), context.DeadlineExceeded) {\n+\t\t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: did not answer after %s\", address, timeout)\n+\t\t}\n \t\treturn address, doc, 1, fmt.Errorf(\"decode %s: %w\", address, err)\n \t}\n \treturn address, doc, 0, nil\n }\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "no timeout on silent menu",
+      "scenario": "A silent menu is given up on",
+      "step": "Then generate-gives-up-on-silent-menu: generate exits non-zero, names the menu address and the time waited, and creates no app folder",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -81,7 +81,7 @@\n \taddress = strings.TrimRight(menu, \"/\") + \"/\" + stack + \".json\"\n \tctx, cancel := context.WithTimeout(s.Context(), timeout)\n \tdefer cancel()\n-\treq, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)\n+\treq, err := http.NewRequestWithContext(s.Context(), http.MethodGet, address, nil)\n \tif err != nil {\n \t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %w\", address, err)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "timeout covers headers only, not body read",
+      "scenario": "A menu that stops part-way is given up on",
+      "step": "Then generate-gives-up-on-silent-menu: generate exits non-zero, names the menu address and the time waited, and creates no app folder",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -81,18 +81,19 @@\n \taddress = strings.TrimRight(menu, \"/\") + \"/\" + stack + \".json\"\n \tctx, cancel := context.WithTimeout(s.Context(), timeout)\n \tdefer cancel()\n-\treq, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)\n+\treq, err := http.NewRequestWithContext(s.Context(), http.MethodGet, address, nil)\n \tif err != nil {\n \t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %w\", address, err)\n \t}\n-\tresponse, err := http.DefaultClient.Do(req)\n+\tclient := &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: timeout}}\n+\tresponse, err := client.Do(req)\n \tif err != nil {\n \t\tif interrupted := s.Err(); interrupted != nil {\n \t\t\treturn address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted\n \t\t}\n-\t\tif errors.Is(ctx.Err(), context.DeadlineExceeded) {\n+\t\tif errors.Is(ctx.Err(), context.DeadlineExceeded) || os.IsTimeout(err) {\n \t\t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: did not answer after %s\", address, timeout)\n \t\t}\n \t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %w\", address, err)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "timeout error omits menu address",
+      "scenario": "A silent menu is given up on",
+      "step": "Then generate-gives-up-on-silent-menu: generate exits non-zero, names the menu address and the time waited, and creates no app folder",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -91,7 +91,7 @@\n \t\t\treturn address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted\n \t\t}\n \t\tif errors.Is(ctx.Err(), context.DeadlineExceeded) {\n-\t\t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: did not answer after %s\", address, timeout)\n+\t\t\treturn address, doc, 1, fmt.Errorf(\"menu did not answer after %s\", timeout)\n \t\t}\n \t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %w\", address, err)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "timeout error omits time waited",
+      "scenario": "A silent menu is given up on",
+      "step": "Then generate-gives-up-on-silent-menu: generate exits non-zero, names the menu address and the time waited, and creates no app folder",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -91,7 +91,7 @@\n \t\t\treturn address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted\n \t\t}\n \t\tif errors.Is(ctx.Err(), context.DeadlineExceeded) {\n-\t\t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: did not answer after %s\", address, timeout)\n+\t\t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %w\", address, err)\n \t\t}\n \t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %w\", address, err)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "creates app folder before fetching menu",
+      "scenario": "A silent menu is given up on",
+      "step": "Then generate-gives-up-on-silent-menu: generate exits non-zero, names the menu address and the time waited, and creates no app folder",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -189,6 +189,9 @@\n \tif len(entries) != 0 {\n \t\treturn 2, \"\", fmt.Errorf(\"target directory is not empty: %s\", dir)\n \t}\n+\tif err := os.MkdirAll(filepath.Join(dir, app), 0o755); err != nil {\n+\t\treturn 1, \"\", err\n+\t}\n \taddress, menuFile, fetchExit, err := fetchMenu(s, stack, menu)\n \tif err != nil {\n \t\treturn fetchExit, \"\", err\n"
+        }
+      }
+    },
+    {
+      "name": "normal menu fails to generate",
+      "scenario": "A menu that answers still works",
+      "step": "Then generate-gives-up-on-silent-menu: generate exits 0 and creates the app folder",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -99,6 +99,7 @@\n \tif response.StatusCode != http.StatusOK {\n \t\treturn address, doc, 1, fmt.Errorf(\"fetch %s: %s\", address, response.Status)\n \t}\n+\tcancel()\n \tif err := json.NewDecoder(response.Body).Decode(&doc); err != nil {\n \t\tif interrupted := s.Err(); interrupted != nil {\n \t\t\treturn address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted\n"
+        }
+      }
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 package generate
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/KogenAI/kogen-coordinator/git"
 	"github.com/KogenAI/kogen-loop/sys"
@@ -69,9 +71,17 @@ func isHelpCommand(command string) bool {
 	return false
 }
 
+const menuFetchTimeout = 30 * time.Second
+
 func fetchMenu(s *sys.Session, stack, menu string) (address string, doc menuDocument, exit int, err error) {
+	return fetchMenuWithTimeout(s, stack, menu, menuFetchTimeout)
+}
+
+func fetchMenuWithTimeout(s *sys.Session, stack, menu string, timeout time.Duration) (address string, doc menuDocument, exit int, err error) {
 	address = strings.TrimRight(menu, "/") + "/" + stack + ".json"
-	req, err := http.NewRequestWithContext(s.Context(), http.MethodGet, address, nil)
+	ctx, cancel := context.WithTimeout(s.Context(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return address, doc, 1, fmt.Errorf("fetch %s: %w", address, err)
 	}
@@ -79,6 +89,9 @@ func fetchMenu(s *sys.Session, stack, menu string) (address string, doc menuDocu
 	if err != nil {
 		if interrupted := s.Err(); interrupted != nil {
 			return address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return address, doc, 1, fmt.Errorf("fetch %s: did not answer after %s: %w", address, timeout, context.DeadlineExceeded)
 		}
 		return address, doc, 1, fmt.Errorf("fetch %s: %w", address, err)
 	}
@@ -89,6 +102,9 @@ func fetchMenu(s *sys.Session, stack, menu string) (address string, doc menuDocu
 	if err := json.NewDecoder(response.Body).Decode(&doc); err != nil {
 		if interrupted := s.Err(); interrupted != nil {
 			return address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return address, doc, 1, fmt.Errorf("fetch %s: did not answer after %s: %w", address, timeout, context.DeadlineExceeded)
 		}
 		return address, doc, 1, fmt.Errorf("decode %s: %w", address, err)
 	}
