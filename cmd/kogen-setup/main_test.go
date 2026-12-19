@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,7 +206,7 @@ func TestNotAGitRepositoryFails(t *testing.T) {
 }
 
 func TestGenerateUsage(t *testing.T) {
-	want := `{"exit":2,"path":null,"error":"usage: kogen-setup generate [--menu <prefix>] [--starting-point <n>] <stack> <app> <dir> [-- <generator-flag>...]"}` + "\n"
+	want := `{"exit":2,"path":null,"error":"usage: kogen-setup generate [--menu <prefix>] [--starting-point <n>] [--generator-help] <stack> [<app> <dir> [-- <generator-flag>...]]"}` + "\n"
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -213,11 +215,64 @@ func TestGenerateUsage(t *testing.T) {
 		{"missing target", []string{"generate", "elixir-phoenix-liveview", "app"}},
 		{"extra positional without separator", []string{"generate", "elixir-phoenix-liveview", "app", "target", "extra"}},
 		{"non-numeric starting point", []string{"generate", "--starting-point", "abc", "elixir-phoenix-liveview", "app", "target"}},
+		{"generator help without stack", []string{"generate", "--generator-help"}},
+		{"generator help with extra args", []string{"generate", "--generator-help", "elixir-phoenix-liveview", "app"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := runCommand(t, t.TempDir(), tc.args...)
 			if got.exit != 2 || got.stdout != want {
 				t.Errorf("args %q: exit %d stdout %q stderr %q; want exit 2 stdout %q", tc.args, got.exit, got.stdout, got.stderr, want)
+			}
+		})
+	}
+}
+
+func TestGenerateHelpCLI(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/generators/demo-stack.json":
+			json.NewEncoder(w).Encode(map[string]any{
+				"starting_points": []any{
+					map[string]any{
+						"command_details": []any{
+							map[string]string{"run": "echo demo-help-output --help"},
+						},
+					},
+				},
+			})
+		case "/generators/plain-stack.json":
+			json.NewEncoder(w).Encode(map[string]any{
+				"starting_points": []any{
+					map[string]any{
+						"command_details": []any{
+							map[string]string{"run": "echo not-a-help-cmd"},
+						},
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	menu := server.URL + "/generators/"
+
+	for _, tc := range []struct {
+		name       string
+		stack      string
+		wantStderr string
+	}{
+		{"prints listed help command output", "demo-stack", "demo-help-output --help"},
+		{"reports when no help commands listed", "plain-stack", "no generator help commands listed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runCommand(t, t.TempDir(), "generate", "--menu", menu, "--starting-point", "1", "--generator-help", tc.stack)
+			wantStdout := `{"exit":0,"path":null,"error":null}` + "\n"
+			if got.exit != 0 || got.stdout != wantStdout {
+				t.Fatalf("got exit=%d stdout=%q stderr=%q; want exit=0 stdout=%q", got.exit, got.stdout, got.stderr, wantStdout)
+			}
+			if !strings.Contains(got.stderr, tc.wantStderr) {
+				t.Errorf("stderr got %q, want substring %q", got.stderr, tc.wantStderr)
 			}
 		})
 	}

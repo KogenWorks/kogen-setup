@@ -56,14 +56,21 @@ The stack name must match `^[a-z][a-z0-9-]*$`; the app name must match
 `^[a-z][a-z0-9_]*$`. The target is created if missing and refused if non-empty.
 Generation fetches `https://stack.menu/generators/<stack>.json` and reads the
 selected entry of `starting_points`, replacing every `{{app}}` with the app
-name. Use `generate [--menu <prefix>] [--starting-point <n>] <stack> <app> <dir> [-- <generator-flag>...]`
+name. Use `generate [--menu <prefix>] [--starting-point <n>] --generator-help <stack>`
+to run any generator help commands listed under `command_details` for that
+stack and starting point (commands containing a whitespace-delimited `help`,
+`--help`, or `-h` token), printing their output to stderr without creating an
+app directory; if none are listed, it prints a message stating so and exits 0.
+Use `generate [--menu <prefix>] [--starting-point <n>] <stack> <app> <dir> [-- <generator-flag>...]`
 to select another menu prefix (the URL is the prefix followed by the stack and
 `.json`), choose a 1-based starting point (default `1`), or pass extra generator
 flags after `--`. Each extra generator flag is shell-quoted as a single literal
-argument and appended to the first (`create`) command of the selected starting
-point after `{{app}}` substitution. An out-of-range or non-numeric
-`--starting-point` exits 2 before the target is created or any command runs.
-Commands run through the shell, with output on stderr.
+argument and appended after `{{app}}` substitution to the first (`create`)
+command for named and four-command recipes, or to the first non-`cd ` command
+that contained `{{app}}` (falling back to the first command) for sequence-form
+starting points. An out-of-range or non-numeric `--starting-point` exits 2
+before the target is created or any command runs. Commands run through the
+shell, with output on stderr.
 
 A commands object must provide nonblank `create`, `build`, `test` and `run`
 strings. They run in that order: `create` in the target directory, and the rest
@@ -102,9 +109,9 @@ by default. Tests run after successful compilation; Credo runs in strict mode af
 formatting only when `mix.exs` lists `:credo`. If `MIX_ENV` or `MIX_BUILD_PATH` is
 explicitly set, the checks run serially to avoid sharing build artifacts. Independent
 checks finish even when another check fails, and any failure makes the aggregate fail.
-Development and test Repo configuration reads `PGHOST` and `PGPORT`, defaulting
-to `localhost` and `5432`; generation fails if either config lacks the expected
-localhost hostname line.
+When `config/dev.exs` or `config/test.exs` exists and contains
+`hostname: "localhost",`, it is rewritten to read `PGHOST` and `PGPORT`,
+defaulting to `localhost` and `5432`; otherwise the file is left as generated.
 
 Only after `make check` succeeds does Phoenix list-form generation initialize Git and make the
 first commit in `<target>/<app>`. Failures stop immediately and leave files in

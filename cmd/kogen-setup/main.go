@@ -79,7 +79,7 @@ func main() {
 	os.Exit(exit)
 }
 
-const generateUsage = "usage: kogen-setup generate [--menu <prefix>] [--starting-point <n>] <stack> <app> <dir> [-- <generator-flag>...]"
+const generateUsage = "usage: kogen-setup generate [--menu <prefix>] [--starting-point <n>] [--generator-help] <stack> [<app> <dir> [-- <generator-flag>...]]"
 
 // runGenerate keeps scaffold output separate from Init's configuration report.
 func runGenerate(args []string) int {
@@ -93,12 +93,18 @@ func runGenerate(args []string) int {
 	flags.SetOutput(os.Stderr)
 	menu := flags.String("menu", "https://stack.menu/generators/", "generator menu prefix")
 	startingPoint := flags.Int("starting-point", 1, "1-based starting point index")
+	generatorHelp := flags.Bool("generator-help", false, "print generator help commands without creating an app")
 	parseErr := flags.Parse(args)
 	rest := flags.Args()
 	var extraFlags []string
-	validArgs := parseErr == nil && (len(rest) == 3 || (len(rest) >= 4 && rest[3] == "--"))
-	if validArgs && len(rest) >= 4 {
-		extraFlags = rest[4:]
+	var validArgs bool
+	if *generatorHelp {
+		validArgs = parseErr == nil && len(rest) == 1
+	} else {
+		validArgs = parseErr == nil && (len(rest) == 3 || (len(rest) >= 4 && rest[3] == "--"))
+		if validArgs && len(rest) >= 4 {
+			extraFlags = rest[4:]
+		}
 	}
 	if !validArgs {
 		r.Exit = 2
@@ -112,13 +118,17 @@ func runGenerate(args []string) int {
 			s.Stdout, s.Stderr = os.Stderr, os.Stderr
 			stop := s.WatchSignals()
 			defer stop()
-			var path string
-			r.Exit, path, err = generate.GenerateWith(s, rest[0], rest[1], rest[2], *menu, generate.Options{
-				StartingPoint: *startingPoint,
-				ExtraFlags:    extraFlags,
-			})
-			if path != "" {
-				r.Path = &path
+			if *generatorHelp {
+				r.Exit, err = generate.Help(s, rest[0], *menu, *startingPoint)
+			} else {
+				var path string
+				r.Exit, path, err = generate.GenerateWith(s, rest[0], rest[1], rest[2], *menu, generate.Options{
+					StartingPoint: *startingPoint,
+					ExtraFlags:    extraFlags,
+				})
+				if path != "" {
+					r.Path = &path
+				}
 			}
 		}
 	}

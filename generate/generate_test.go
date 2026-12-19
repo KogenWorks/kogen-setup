@@ -133,19 +133,49 @@ func TestFailedPhoenixCheckLeavesScaffoldUncommitted(t *testing.T) {
 	}
 }
 
-func TestMissingConfigLineFailsBeforeChecks(t *testing.T) {
-	s, log := fixture(t)
-	s.Env = append(s.Env, "NO_HOST=1")
-	exit, _, err := Generate(s, "elixir-phoenix-liveview", "app", "target", phoenixMenu(t))
-	if exit != 1 || err == nil || !strings.Contains(err.Error(), "hostname") {
-		t.Fatalf("result: %d %v", exit, err)
-	}
-	data, _ := os.ReadFile(log)
-	if strings.Contains(string(data), "format") {
-		t.Fatal("checks ran after invalid config")
-	}
-	if _, err := os.Stat(filepath.Join(s.Cwd, "target", "app", ".git")); !os.IsNotExist(err) {
-		t.Fatal("git initialized")
+func TestMissingConfigLineLeavesConfigUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		env      string
+		wantText string
+	}{
+		{"without localhost line", "NO_HOST=1", "  hostname: \"localhost_extra\",\n"},
+		{"without config files", "NO_CONFIG=1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, log := fixture(t)
+			s.Env = append(s.Env, tc.env)
+			exit, path, err := Generate(s, "elixir-phoenix-liveview", "app", "target", phoenixMenu(t))
+			if exit != 0 || err != nil {
+				t.Fatalf("got exit=%d path=%q err=%v; want exit=0 err=nil", exit, path, err)
+			}
+			for _, env := range []string{"dev", "test"} {
+				cfgPath := filepath.Join(path, "config", env+".exs")
+				data, readErr := os.ReadFile(cfgPath)
+				if tc.wantText == "" {
+					if !os.IsNotExist(readErr) {
+						t.Fatalf("config/%s.exs: got err=%v data=%q; want not exist", env, readErr, data)
+					}
+					continue
+				}
+				if readErr != nil {
+					t.Fatalf("reading config/%s.exs: %v", env, readErr)
+				}
+				if string(data) != tc.wantText {
+					t.Errorf("config/%s.exs got %q, want %q", env, string(data), tc.wantText)
+				}
+			}
+			data, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertCheckTrace(t, data, "archive.install hex phx_new --force\nphx.new app --database postgres --install\nphx.gen.auth Accounts User users\nanswer=y\ndeps.get\n", false)
+			cmd := exec.Command("git", "rev-list", "--count", "HEAD")
+			cmd.Dir = path
+			if out, err := cmd.CombinedOutput(); err != nil || string(out) != "1\n" {
+				t.Fatalf("commits got %q err=%v; want \"1\\n\"", out, err)
+			}
+		})
 	}
 }
 
@@ -166,9 +196,11 @@ phx.new)
  mkdir -p "$2/config"
  echo '[]' > "$2/mix.exs"
  if [ -n "$CREDO" ]; then echo '{:credo, "~> 1.7"}' >> "$2/mix.exs"; fi
- for env in dev test; do
-  if [ -n "$NO_HOST" ]; then echo '  hostname: "localhost_extra",'; else echo '  hostname: "localhost",'; fi > "$2/config/$env.exs"
- done
+ if [ -z "$NO_CONFIG" ]; then
+  for env in dev test; do
+   if [ -n "$NO_HOST" ]; then echo '  hostname: "localhost_extra",'; else echo '  hostname: "localhost",'; fi > "$2/config/$env.exs"
+  done
+ fi
  ;;
 phx.gen.auth)
  read -r answer

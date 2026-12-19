@@ -36,14 +36,113 @@ func requireDirectory(path string) error {
 }
 
 // Options selects the 1-based starting point and extra generator flags
-// appended to the first (create) command.
+// appended to the app-creating command.
 type Options struct {
 	StartingPoint int
 	ExtraFlags    []string
 }
 
+type commandDetail struct {
+	Run string `json:"run"`
+}
+
+type startingPointEntry struct {
+	Commands       json.RawMessage `json:"commands"`
+	RunReady       json.RawMessage `json:"run_ready"`
+	CommandDetails []commandDetail `json:"command_details"`
+}
+
+type menuDocument struct {
+	StartingPoints []startingPointEntry `json:"starting_points"`
+}
+
 func shellQuote(arg string) string {
 	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
+}
+
+func isHelpCommand(command string) bool {
+	for _, token := range strings.Fields(command) {
+		if token == "help" || token == "--help" || token == "-h" {
+			return true
+		}
+	}
+	return false
+}
+
+func fetchMenu(s *sys.Session, stack, menu string) (address string, doc menuDocument, exit int, err error) {
+	address = strings.TrimRight(menu, "/") + "/" + stack + ".json"
+	req, err := http.NewRequestWithContext(s.Context(), http.MethodGet, address, nil)
+	if err != nil {
+		return address, doc, 1, fmt.Errorf("fetch %s: %w", address, err)
+	}
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		if interrupted := s.Err(); interrupted != nil {
+			return address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted
+		}
+		return address, doc, 1, fmt.Errorf("fetch %s: %w", address, err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return address, doc, 1, fmt.Errorf("fetch %s: %s", address, response.Status)
+	}
+	if err := json.NewDecoder(response.Body).Decode(&doc); err != nil {
+		if interrupted := s.Err(); interrupted != nil {
+			return address, doc, interrupted.(*sys.Interrupted).ExitCode(), interrupted
+		}
+		return address, doc, 1, fmt.Errorf("decode %s: %w", address, err)
+	}
+	return address, doc, 0, nil
+}
+
+// Help runs each generator help command listed under command_details for the
+// selected 1-based starting point without creating an app directory.
+func Help(s *sys.Session, stack, menu string, startingPoint int) (exit int, err error) {
+	if startingPoint < 1 {
+		return 2, fmt.Errorf("starting point %d out of range", startingPoint)
+	}
+	if !stackName.MatchString(stack) {
+		return 2, fmt.Errorf("unsupported stack: %s", stack)
+	}
+	address, menuFile, fetchExit, err := fetchMenu(s, stack, menu)
+	if err != nil {
+		return fetchExit, err
+	}
+	if len(menuFile.StartingPoints) == 0 {
+		return 2, fmt.Errorf("starting point %d out of range: %s has no starting points", startingPoint, address)
+	}
+	if startingPoint > len(menuFile.StartingPoints) {
+		return 2, fmt.Errorf("starting point %d out of range (1..%d)", startingPoint, len(menuFile.StartingPoints))
+	}
+	selected := menuFile.StartingPoints[startingPoint-1]
+	var helpCommands []string
+	for _, detail := range selected.CommandDetails {
+		if isHelpCommand(detail.Run) {
+			helpCommands = append(helpCommands, detail.Run)
+		}
+	}
+	if len(helpCommands) == 0 {
+		fmt.Fprintf(s.Stderr, "no generator help commands listed for %s starting point %d\n", stack, startingPoint)
+		return 0, nil
+	}
+	defer func() {
+		var interrupted *sys.Interrupted
+		if errors.As(err, &interrupted) {
+			exit = interrupted.ExitCode()
+		}
+	}()
+	for _, command := range helpCommands {
+		s.Progress(command)
+		r, runErr := s.RunContext(s.Context(), command, s.Cwd, sys.Options{KillGroupOnExit: true})
+		fmt.Fprint(s.Stderr, r.Output)
+		if runErr != nil {
+			return 1, fmt.Errorf("%s: %w", command, runErr)
+		}
+		if r.Status != 0 {
+			return 1, fmt.Errorf("%s exited %d", command, r.Status)
+		}
+	}
+	return 0, nil
 }
 
 // Generate creates dir/app using the first starting point and no extra flags.
@@ -74,33 +173,9 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 	if len(entries) != 0 {
 		return 2, "", fmt.Errorf("target directory is not empty: %s", dir)
 	}
-	address := strings.TrimRight(menu, "/") + "/" + stack + ".json"
-	req, err := http.NewRequestWithContext(s.Context(), http.MethodGet, address, nil)
+	address, menuFile, fetchExit, err := fetchMenu(s, stack, menu)
 	if err != nil {
-		return 1, "", fmt.Errorf("fetch %s: %w", address, err)
-	}
-	response, err := http.DefaultClient.Do(req)
-	if err != nil {
-		if interrupted := s.Err(); interrupted != nil {
-			return interrupted.(*sys.Interrupted).ExitCode(), "", interrupted
-		}
-		return 1, "", fmt.Errorf("fetch %s: %w", address, err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return 1, "", fmt.Errorf("fetch %s: %s", address, response.Status)
-	}
-	var menuFile struct {
-		StartingPoints []struct {
-			Commands json.RawMessage `json:"commands"`
-			RunReady json.RawMessage `json:"run_ready"`
-		} `json:"starting_points"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&menuFile); err != nil {
-		if interrupted := s.Err(); interrupted != nil {
-			return interrupted.(*sys.Interrupted).ExitCode(), "", interrupted
-		}
-		return 1, "", fmt.Errorf("decode %s: %w", address, err)
+		return fetchExit, "", err
 	}
 	if len(menuFile.StartingPoints) == 0 {
 		if opts.StartingPoint == 1 {
@@ -153,6 +228,15 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 			return 1, "", err
 		}
 	}
+	flagTarget := 0
+	if !named && !four {
+		for i, command := range commands {
+			if !strings.HasPrefix(command, "cd ") && strings.Contains(command, "{{app}}") {
+				flagTarget = i
+				break
+			}
+		}
+	}
 	for i, command := range commands {
 		commands[i] = strings.ReplaceAll(command, "{{app}}", app)
 		if bad := placeholder.FindString(commands[i]); bad != "" {
@@ -161,12 +245,12 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 	}
 	if len(opts.ExtraFlags) > 0 {
 		var b strings.Builder
-		b.WriteString(commands[0])
+		b.WriteString(commands[flagTarget])
 		for _, flag := range opts.ExtraFlags {
 			b.WriteByte(' ')
 			b.WriteString(shellQuote(flag))
 		}
-		commands[0] = b.String()
+		commands[flagTarget] = b.String()
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 1, "", err
@@ -238,11 +322,15 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		var data []byte
 		data, err = os.ReadFile(name)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				err = nil
+				continue
+			}
 			return 1, "", err
 		}
 		text := string(data)
 		if !hostname.MatchString(text) {
-			return 1, "", fmt.Errorf("%s: missing hostname: \"localhost\" line", name)
+			continue
 		}
 		text = hostname.ReplaceAllStringFunc(text, func(line string) string {
 			indent := line[:strings.Index(line, "hostname:")]

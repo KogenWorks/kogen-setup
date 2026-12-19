@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -280,5 +281,188 @@ exit 0
 	}
 	if _, err := os.Stat(filepath.Join(s.Cwd, "target", "my_app", ".git")); !os.IsNotExist(err) {
 		t.Errorf("unexpected git repository created on failed create")
+	}
+}
+
+func TestGenerateWithSequenceExtraFlagsOnCreatingCommand(t *testing.T) {
+	t.Run("installer precedes creating command", func(t *testing.T) {
+		s, log := fixture(t)
+		exit, path, err := GenerateWith(s, "elixir-phoenix-liveview", "my_app", "target", phoenixMenu(t), Options{
+			StartingPoint: 1,
+			ExtraFlags:    []string{"--database", "sqlite3", "--no-mailer"},
+		})
+		if exit != 0 || err != nil {
+			t.Fatalf("got exit=%d path=%q err=%v; want exit=0", exit, path, err)
+		}
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantPrefix := "archive.install hex phx_new --force\nphx.new my_app --database postgres --install --database sqlite3 --no-mailer\nphx.gen.auth Accounts User users\nanswer=y\ndeps.get\n"
+		assertCheckTrace(t, data, wantPrefix, false)
+	})
+
+	t.Run("fallback to index 0 when no non-cd command contains app placeholder", func(t *testing.T) {
+		s, log := fixture(t)
+		prefix := commandMenu(t, []string{
+			"mix phx.new my_app",
+			"cd {{app}}",
+			"mix deps.get",
+		})
+		exit, path, err := GenerateWith(s, "elixir-phoenix-liveview", "my_app", "target", prefix, Options{
+			StartingPoint: 1,
+			ExtraFlags:    []string{"--no-mailer"},
+		})
+		if exit != 0 || err != nil {
+			t.Fatalf("got exit=%d path=%q err=%v; want exit=0", exit, path, err)
+		}
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCheckTrace(t, data, "phx.new my_app --no-mailer\ndeps.get\n", false)
+	})
+}
+
+func TestHelp(t *testing.T) {
+	helpMenu := func(t *testing.T) string {
+		t.Helper()
+		return menu(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/generators/demo-stack.json":
+				json.NewEncoder(w).Encode(map[string]any{
+					"starting_points": []any{
+						map[string]any{
+							"command_details": []any{
+								map[string]string{"run": "fake-tool --version"},
+								map[string]string{"run": "fake-tool --helper"},
+								map[string]string{"run": "fake-tool help phx.new"},
+								map[string]string{"run": "fake-tool -h"},
+							},
+						},
+						map[string]any{
+							"command_details": []any{
+								map[string]string{"run": "fake-tool --help"},
+							},
+						},
+					},
+				})
+			case "/generators/plain-stack.json":
+				json.NewEncoder(w).Encode(map[string]any{
+					"starting_points": []any{
+						map[string]any{
+							"command_details": []any{
+								map[string]string{"run": "fake-tool new my_app"},
+							},
+						},
+					},
+				})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name          string
+		stack         string
+		startingPoint int
+		wantExit      int
+		wantStderr    []string
+		wantLogged    []string
+	}{
+		{
+			name:          "runs help and -h tokens only",
+			stack:         "demo-stack",
+			startingPoint: 1,
+			wantExit:      0,
+			wantStderr:    []string{"help-out: help phx.new\n", "help-out: -h\n"},
+			wantLogged:    []string{"help phx.new", "-h"},
+		},
+		{
+			name:          "selects starting point 2 with --help",
+			stack:         "demo-stack",
+			startingPoint: 2,
+			wantExit:      0,
+			wantStderr:    []string{"help-out: --help\n"},
+			wantLogged:    []string{"--help"},
+		},
+		{
+			name:          "no help commands listed exits 0 with message",
+			stack:         "plain-stack",
+			startingPoint: 1,
+			wantExit:      0,
+			wantStderr:    []string{"no generator help commands listed"},
+			wantLogged:    nil,
+		},
+		{
+			name:          "out of range starting point exits 2",
+			stack:         "demo-stack",
+			startingPoint: 3,
+			wantExit:      2,
+			wantLogged:    nil,
+		},
+		{
+			name:          "invalid stack exits 2",
+			stack:         "../bad",
+			startingPoint: 1,
+			wantExit:      2,
+			wantLogged:    nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			bin := filepath.Join(root, "bin")
+			if err := os.Mkdir(bin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			work := filepath.Join(root, "work")
+			if err := os.Mkdir(work, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			logFile := filepath.Join(root, "help.log")
+			script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$HELP_LOG\"\necho \"help-out: $*\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "fake-tool"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			env := append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "HELP_LOG="+logFile)
+			var stderr bytes.Buffer
+			s := sys.NewWith(env, work)
+			s.Stdout, s.Stderr = io.Discard, &stderr
+
+			exit, err := Help(s, tc.stack, helpMenu(t), tc.startingPoint)
+			if exit != tc.wantExit {
+				t.Fatalf("got exit=%d err=%v, want exit=%d", exit, err, tc.wantExit)
+			}
+			if tc.wantExit == 0 && err != nil {
+				t.Fatalf("got unexpected err=%v", err)
+			}
+			if tc.wantExit != 0 && err == nil {
+				t.Fatalf("got nil err, want error")
+			}
+			for _, want := range tc.wantStderr {
+				if !strings.Contains(stderr.String(), want) {
+					t.Errorf("stderr got %q, want substring %q", stderr.String(), want)
+				}
+			}
+			var gotLogged []string
+			if data, readErr := os.ReadFile(logFile); readErr == nil {
+				for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+					if line != "" {
+						gotLogged = append(gotLogged, line)
+					}
+				}
+			}
+			if !reflect.DeepEqual(gotLogged, tc.wantLogged) {
+				t.Errorf("logged commands got %q, want %q", gotLogged, tc.wantLogged)
+			}
+			entries, err := os.ReadDir(work)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 0 {
+				t.Errorf("work directory not empty after Help: %v", entries)
+			}
+		})
 	}
 }
