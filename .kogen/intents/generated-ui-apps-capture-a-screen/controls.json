@@ -1,0 +1,77 @@
+{
+  "correct": {
+    "files": {
+      "generate/templates/capture/ios.sh": "#!/bin/sh\nset -eu\n\nif [ -z \"${KOGEN_CAPTURE_DIR:-}\" ]; then\n  printf '%s\\n' \"KOGEN_CAPTURE_DIR must be set.\" >&2\n  exit 1\nfi\n\nname=\"${1:-}\"\ncase \"$name\" in\n  \"\"|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)\n    printf '%s\\n' \"Screen name must use only lowercase letters, digits, and hyphens.\" >&2\n    exit 1\n    ;;\nesac\n\nout=\"${KOGEN_CAPTURE_DIR}/${name}.png\"\nif ! xcrun simctl launch booted \"com.example.{{app}}\" -screen \"$name\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to launch app for screen ${name}.\" >&2\n  exit 1\nfi\nif ! xcrun simctl io booted screenshot \"$out\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to capture screenshot for screen ${name}.\" >&2\n  exit 1\nfi\n",
+      "generate/templates/capture/browser.sh": "#!/bin/sh\nset -eu\n\nif [ -z \"${KOGEN_CAPTURE_DIR:-}\" ]; then\n  printf '%s\\n' \"KOGEN_CAPTURE_DIR must be set.\" >&2\n  exit 1\nfi\n\nname=\"${1:-}\"\ncase \"$name\" in\n  \"\"|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)\n    printf '%s\\n' \"Screen name must use only lowercase letters, digits, and hyphens.\" >&2\n    exit 1\n    ;;\nesac\n\nroute=\"${2:-/${name}}\"\nbase=\"${KOGEN_APP_URL:-{{default_url}}}\"\nbase=\"${base%/}\"\nout=\"${KOGEN_CAPTURE_DIR}/${name}.png\"\n\nif ! npx playwright screenshot --viewport-size=393,852 \"${base}${route}\" \"$out\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to capture screenshot for screen ${name}.\" >&2\n  exit 1\nfi\n",
+      "generate/templates/capture/README-ios.md": "The app must read the `-screen` launch argument to display the requested screen. Acceptance steps call `scripts/capture-screen` to save screenshots.\n",
+      "generate/templates/capture/README-browser.md": "The app must serve the route for each screen it exposes. Acceptance steps call `scripts/capture-screen` to save screenshots.\n",
+      "generate/generate.go": {
+        "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -21,4 +21,42 @@\n //go:embed templates/phoenix/Makefile\n var makefile string\n \n+//go:embed templates/capture/ios.sh\n+var iosCaptureScript string\n+\n+//go:embed templates/capture/browser.sh\n+var browserCaptureScript string\n+\n+//go:embed templates/capture/README-ios.md\n+var iosCaptureReadme string\n+\n+//go:embed templates/capture/README-browser.md\n+var browserCaptureReadme string\n+\n+func writeCaptureScript(root, stack, app string) error {\n+\tvar script, readme string\n+\tswitch stack {\n+\tcase \"swift-swiftui-ios\":\n+\t\tscript = strings.ReplaceAll(iosCaptureScript, \"{{app}}\", app)\n+\t\treadme = iosCaptureReadme\n+\tcase \"typescript-next-node\":\n+\t\tscript = strings.ReplaceAll(browserCaptureScript, \"{{default_url}}\", \"http://127.0.0.1:3000\")\n+\t\treadme = browserCaptureReadme\n+\tcase \"typescript-react-vite-browser\":\n+\t\tscript = strings.ReplaceAll(browserCaptureScript, \"{{default_url}}\", \"http://127.0.0.1:5173\")\n+\t\treadme = browserCaptureReadme\n+\tcase \"elixir-phoenix-liveview\":\n+\t\tscript = strings.ReplaceAll(browserCaptureScript, \"{{default_url}}\", \"http://127.0.0.1:4000\")\n+\t\treadme = browserCaptureReadme\n+\tdefault:\n+\t\treturn nil\n+\t}\n+\tscriptsDir := filepath.Join(root, \"scripts\")\n+\tif err := os.MkdirAll(scriptsDir, 0o755); err != nil {\n+\t\treturn err\n+\t}\n+\tif err := os.WriteFile(filepath.Join(scriptsDir, \"capture-screen\"), []byte(script), 0o755); err != nil {\n+\t\treturn err\n+\t}\n+\treturn os.WriteFile(filepath.Join(scriptsDir, \"README.md\"), []byte(readme), 0o644)\n+}\n+\n var placeholder = regexp.MustCompile(`{{.*?}}`)\n@@ -305,5 +343,8 @@\n \t\tif err = requireDirectory(root); err != nil {\n \t\t\treturn 1, \"\", err\n \t\t}\n+\t\tif err = writeCaptureScript(root, stack, app); err != nil {\n+\t\t\treturn 1, \"\", err\n+\t\t}\n \t\treturn 0, root, nil\n \t}\n@@ -325,6 +366,9 @@\n \tif err = requireDirectory(root); err != nil {\n \t\treturn 1, \"\", err\n \t}\n+\tif err = writeCaptureScript(root, stack, app); err != nil {\n+\t\treturn 1, \"\", err\n+\t}\n \tif stack != \"elixir-phoenix-liveview\" {\n \t\treturn 0, root, nil\n \t}\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "non-executable-script",
+      "scenario": "iOS app receives an executable capture script without changing recorded commands",
+      "step": "And generated-ui-apps-capture-a-screen: the generated app contains an executable \"scripts/capture-screen\" and a two-sentence iOS scripts README",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -56,4 +56,4 @@\n \t}\n-\tif err := os.WriteFile(filepath.Join(scriptsDir, \"capture-screen\"), []byte(script), 0o755); err != nil {\n+\tif err := os.WriteFile(filepath.Join(scriptsDir, \"capture-screen\"), []byte(script), 0o644); err != nil {\n \t\treturn err\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "ios-missing-screen-arg",
+      "scenario": "iOS capture script launches with -screen and screenshots to KOGEN_CAPTURE_DIR",
+      "step": "Then generated-ui-apps-capture-a-screen: the script exits 0, writes \"home.png\" in KOGEN_CAPTURE_DIR, and xcrun saw launch argument \"-screen\" \"home\" before \"simctl io booted screenshot\"",
+      "files": {
+        "generate/templates/capture/ios.sh": "#!/bin/sh\nset -eu\n\nif [ -z \"${KOGEN_CAPTURE_DIR:-}\" ]; then\n  printf '%s\\n' \"KOGEN_CAPTURE_DIR must be set.\" >&2\n  exit 1\nfi\n\nname=\"${1:-}\"\ncase \"$name\" in\n  \"\"|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)\n    printf '%s\\n' \"Screen name must use only lowercase letters, digits, and hyphens.\" >&2\n    exit 1\n    ;;\nesac\n\nout=\"${KOGEN_CAPTURE_DIR}/${name}.png\"\nif ! xcrun simctl launch booted \"com.example.{{app}}\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to launch app for screen ${name}.\" >&2\n  exit 1\nfi\nif ! xcrun simctl io booted screenshot \"$out\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to capture screenshot for screen ${name}.\" >&2\n  exit 1\nfi\n"
+      }
+    },
+    {
+      "name": "unset-dir-no-var-name",
+      "scenario": "Capture script rejects unset KOGEN_CAPTURE_DIR and malformed screen names",
+      "step": "Then generated-ui-apps-capture-a-screen: the unset-directory run exits non-zero with one plain stderr sentence naming \"KOGEN_CAPTURE_DIR\" and writes no file",
+      "files": {
+        "generate/templates/capture/ios.sh": "#!/bin/sh\nset -eu\n\nif [ -z \"${KOGEN_CAPTURE_DIR:-}\" ]; then\n  printf '%s\\n' \"Capture directory must be set.\" >&2\n  exit 1\nfi\n\nname=\"${1:-}\"\ncase \"$name\" in\n  \"\"|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)\n    printf '%s\\n' \"Screen name must use only lowercase letters, digits, and hyphens.\" >&2\n    exit 1\n    ;;\nesac\n\nout=\"${KOGEN_CAPTURE_DIR}/${name}.png\"\nif ! xcrun simctl launch booted \"com.example.{{app}}\" -screen \"$name\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to launch app for screen ${name}.\" >&2\n  exit 1\nfi\nif ! xcrun simctl io booted screenshot \"$out\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to capture screenshot for screen ${name}.\" >&2\n  exit 1\nfi\n"
+      }
+    },
+    {
+      "name": "accepts-malformed-name",
+      "scenario": "Capture script rejects unset KOGEN_CAPTURE_DIR and malformed screen names",
+      "step": "And generated-ui-apps-capture-a-screen: the malformed-name run exits non-zero with one plain stderr sentence and writes no file",
+      "files": {
+        "generate/templates/capture/ios.sh": "#!/bin/sh\nset -eu\n\nif [ -z \"${KOGEN_CAPTURE_DIR:-}\" ]; then\n  printf '%s\\n' \"KOGEN_CAPTURE_DIR must be set.\" >&2\n  exit 1\nfi\n\nname=\"${1:-}\"\nout=\"${KOGEN_CAPTURE_DIR}/${name}.png\"\nif ! xcrun simctl launch booted \"com.example.{{app}}\" -screen \"$name\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to launch app for screen ${name}.\" >&2\n  exit 1\nfi\nif ! xcrun simctl io booted screenshot \"$out\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to capture screenshot for screen ${name}.\" >&2\n  exit 1\nfi\n"
+      }
+    },
+    {
+      "name": "wrong-next-port",
+      "scenario": "Browser stacks receive executable capture scripts with default origins, KOGEN_APP_URL override and optional route",
+      "step": "Then generated-ui-apps-capture-a-screen: \"typescript-next-node\" writes \"home.png\" using viewport 393 by 852 at \"http://127.0.0.1:3000/home\" and with KOGEN_APP_URL \"http://127.0.0.1:8080\" and route \"/a/b\" uses \"http://127.0.0.1:8080/a/b\"",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -40,3 +40,3 @@\n \tcase \"typescript-next-node\":\n-\t\tscript = strings.ReplaceAll(browserCaptureScript, \"{{default_url}}\", \"http://127.0.0.1:3000\")\n+\t\tscript = strings.ReplaceAll(browserCaptureScript, \"{{default_url}}\", \"http://127.0.0.1:5173\")\n \t\treadme = browserCaptureReadme\n"
+        }
+      }
+    },
+    {
+      "name": "wrong-viewport-size",
+      "scenario": "Browser stacks receive executable capture scripts with default origins, KOGEN_APP_URL override and optional route",
+      "step": "Then generated-ui-apps-capture-a-screen: \"typescript-next-node\" writes \"home.png\" using viewport 393 by 852 at \"http://127.0.0.1:3000/home\" and with KOGEN_APP_URL \"http://127.0.0.1:8080\" and route \"/a/b\" uses \"http://127.0.0.1:8080/a/b\"",
+      "files": {
+        "generate/templates/capture/browser.sh": "#!/bin/sh\nset -eu\n\nif [ -z \"${KOGEN_CAPTURE_DIR:-}\" ]; then\n  printf '%s\\n' \"KOGEN_CAPTURE_DIR must be set.\" >&2\n  exit 1\nfi\n\nname=\"${1:-}\"\ncase \"$name\" in\n  \"\"|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*)\n    printf '%s\\n' \"Screen name must use only lowercase letters, digits, and hyphens.\" >&2\n    exit 1\n    ;;\nesac\n\nroute=\"${2:-/${name}}\"\nbase=\"${KOGEN_APP_URL:-{{default_url}}}\"\nbase=\"${base%/}\"\nout=\"${KOGEN_CAPTURE_DIR}/${name}.png\"\n\nif ! npx playwright screenshot --viewport-size=1280,720 \"${base}${route}\" \"$out\" >/dev/null 2>&1; then\n  printf '%s\\n' \"Failed to capture screenshot for screen ${name}.\" >&2\n  exit 1\nfi\n"
+      }
+    },
+    {
+      "name": "writes-scripts-for-other-stacks",
+      "scenario": "Stacks outside the four UI stacks receive no scripts directory",
+      "step": "Then generated-ui-apps-capture-a-screen: generation succeeds and leaves no \"scripts\" directory in the generated app",
+      "files": {
+        "generate/generate.go": {
+          "patch": "--- a/generate/generate.go\n+++ b/generate/generate.go\n@@ -49,3 +49,4 @@\n \tdefault:\n-\t\treturn nil\n+\t\tscript = strings.ReplaceAll(browserCaptureScript, \"{{default_url}}\", \"http://127.0.0.1:3000\")\n+\t\treadme = browserCaptureReadme\n \t}\n"
+        }
+      }
+    }
+  ]
+}

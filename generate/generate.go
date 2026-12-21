@@ -21,6 +21,46 @@ import (
 //go:embed templates/phoenix/Makefile
 var makefile string
 
+//go:embed templates/capture/ios-capture-screen
+var iosCaptureScript string
+
+//go:embed templates/capture/browser-capture-screen
+var browserCaptureScript string
+
+//go:embed templates/capture/ios-README.md
+var iosCaptureReadme string
+
+//go:embed templates/capture/web-README.md
+var webCaptureReadme string
+
+func writeCaptureScripts(stack, app, root string) error {
+	var script, readme string
+	switch stack {
+	case "swift-swiftui-ios":
+		script = strings.ReplaceAll(iosCaptureScript, "{{app}}", app)
+		readme = iosCaptureReadme
+	case "typescript-next-node":
+		script = strings.ReplaceAll(browserCaptureScript, "{{default_url}}", "http://127.0.0.1:3000")
+		readme = webCaptureReadme
+	case "typescript-react-vite-browser":
+		script = strings.ReplaceAll(browserCaptureScript, "{{default_url}}", "http://127.0.0.1:5173")
+		readme = webCaptureReadme
+	case "elixir-phoenix-liveview":
+		script = strings.ReplaceAll(browserCaptureScript, "{{default_url}}", "http://127.0.0.1:4000")
+		readme = webCaptureReadme
+	default:
+		return nil
+	}
+	dir := filepath.Join(root, "scripts")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "capture-screen"), []byte(script), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "README.md"), []byte(readme), 0o644)
+}
+
 var placeholder = regexp.MustCompile(`{{.*?}}`)
 var stackName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 var appName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
@@ -305,6 +345,9 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		if err = requireDirectory(root); err != nil {
 			return 1, "", err
 		}
+		if err = writeCaptureScripts(stack, app, root); err != nil {
+			return 1, "", err
+		}
 		return 0, root, nil
 	}
 	cwd := dir
@@ -323,6 +366,9 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		}
 	}
 	if err = requireDirectory(root); err != nil {
+		return 1, "", err
+	}
+	if err = writeCaptureScripts(stack, app, root); err != nil {
 		return 1, "", err
 	}
 	if stack != "elixir-phoenix-liveview" {

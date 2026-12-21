@@ -545,3 +545,196 @@ func TestFetchMenuTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestCaptureScriptsGenerated(t *testing.T) {
+	t.Run("phoenix unnamed commits scripts", func(t *testing.T) {
+		s, log := fixture(t)
+		exit, appDir, err := Generate(s, "elixir-phoenix-liveview", "my_app", "target", phoenixMenu(t))
+		if exit != 0 || err != nil {
+			t.Fatalf("Generate: got exit=%d err=%v; want 0 nil", exit, err)
+		}
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCheckTrace(t, data, "archive.install hex phx_new --force\nphx.new my_app --database postgres --install\nphx.gen.auth Accounts User users\nanswer=y\ndeps.get\n", false)
+		cmd := exec.Command("git", "ls-tree", "--name-only", "-r", "HEAD")
+		cmd.Dir = appDir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git ls-tree: %s %v", out, err)
+		}
+		files := string(out)
+		for _, want := range []string{"scripts/capture-screen\n", "scripts/README.md\n"} {
+			if !strings.Contains(files, want) {
+				t.Errorf("initial commit files %q missing %q", files, want)
+			}
+		}
+		info, err := os.Stat(filepath.Join(appDir, "scripts", "capture-screen"))
+		if err != nil || info.Mode()&0o111 == 0 {
+			t.Fatalf("capture-screen stat: info=%v err=%v; want executable file", info, err)
+		}
+	})
+
+	cases := []struct {
+		name    string
+		stack   string
+		named   bool
+		want    bool
+		wantURL string
+		wantIOS bool
+	}{
+		{name: "ios named", stack: "swift-swiftui-ios", named: true, want: true, wantIOS: true},
+		{name: "ios unnamed", stack: "swift-swiftui-ios", named: false, want: true, wantIOS: true},
+		{name: "next named", stack: "typescript-next-node", named: true, want: true, wantURL: "http://127.0.0.1:3000"},
+		{name: "vite unnamed", stack: "typescript-react-vite-browser", named: false, want: true, wantURL: "http://127.0.0.1:5173"},
+		{name: "phoenix named", stack: "elixir-phoenix-liveview", named: true, want: true, wantURL: "http://127.0.0.1:4000"},
+		{name: "non-ui named", stack: "go-service", named: true, want: false},
+		{name: "non-ui unnamed", stack: "go-service", named: false, want: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := fixture(t)
+			var commands any
+			if tc.named {
+				commands = map[string]string{
+					"create": "mkdir -p {{app}}",
+					"build":  "true",
+					"test":   "true",
+					"run":    "true",
+				}
+			} else {
+				commands = []string{"mkdir -p {{app}}", "cd {{app}}", "true"}
+			}
+			prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+				json.NewEncoder(w).Encode(map[string]any{"starting_points": []any{map[string]any{"commands": commands}}})
+			})
+			exit, appDir, err := Generate(s, tc.stack, "probe", "target", prefix)
+			if exit != 0 || err != nil {
+				t.Fatalf("Generate: got exit=%d err=%v; want 0 nil", exit, err)
+			}
+			scriptsDir := filepath.Join(appDir, "scripts")
+			if !tc.want {
+				if _, err := os.Stat(scriptsDir); !os.IsNotExist(err) {
+					t.Fatalf("scripts dir: got err=%v; want not exist", err)
+				}
+				return
+			}
+			scriptPath := filepath.Join(scriptsDir, "capture-screen")
+			info, err := os.Stat(scriptPath)
+			if err != nil {
+				t.Fatalf("capture-screen missing: %v", err)
+			}
+			if info.Mode()&0o111 == 0 {
+				t.Fatalf("capture-screen mode %o is not executable", info.Mode())
+			}
+			readmeBytes, err := os.ReadFile(filepath.Join(scriptsDir, "README.md"))
+			if err != nil {
+				t.Fatalf("README.md missing: %v", err)
+			}
+			readme := string(readmeBytes)
+			if tc.wantIOS {
+				if !strings.Contains(readme, "-screen") {
+					t.Errorf("iOS README %q missing -screen", readme)
+				}
+			} else {
+				if !strings.Contains(readme, "route") {
+					t.Errorf("web README %q missing route", readme)
+				}
+			}
+
+			runScript := func(args []string, env []string) (int, string, string) {
+				t.Helper()
+				toolBin := t.TempDir()
+				toolLog := filepath.Join(t.TempDir(), "calls")
+				shim := `#!/bin/sh
+if [ "${FAIL_TOOL:-}" = "1" ]; then
+  printf 'line one\nline two\n' >&2
+  exit 1
+fi
+printf '%s\n' "$*" >> "$TOOL_LOG"
+`
+				for _, name := range []string{"xcrun", "npx"} {
+					if err := os.WriteFile(filepath.Join(toolBin, name), []byte(shim), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				cmd := exec.Command(scriptPath, args...)
+				cmd.Env = append([]string{"PATH=" + toolBin + ":/usr/bin:/bin", "TOOL_LOG=" + toolLog}, env...)
+				var stderr bytes.Buffer
+				cmd.Stderr = &stderr
+				runErr := cmd.Run()
+				code := 0
+				if runErr != nil {
+					var exitErr *exec.ExitError
+					if errors.As(runErr, &exitErr) {
+						code = exitErr.ExitCode()
+					} else {
+						t.Fatalf("exec %s: %v", scriptPath, runErr)
+					}
+				}
+				logged, _ := os.ReadFile(toolLog)
+				return code, stderr.String(), string(logged)
+			}
+
+			captureDir := t.TempDir()
+			code, stderr, logged := runScript([]string{"home"}, []string{"KOGEN_CAPTURE_DIR=" + captureDir})
+			if code != 0 {
+				t.Fatalf("capture-screen home: got exit=%d stderr=%q; want 0", code, stderr)
+			}
+			outPNG := filepath.Join(captureDir, "home.png")
+			if tc.wantIOS {
+				want := "simctl launch booted com.example.probe -screen home\nsimctl io booted screenshot " + outPNG + "\n"
+				if logged != want {
+					t.Fatalf("xcrun calls: got %q; want %q", logged, want)
+				}
+			} else {
+				want := "playwright screenshot --viewport-size=393,852 " + tc.wantURL + "/home " + outPNG + "\n"
+				if logged != want {
+					t.Fatalf("npx calls: got %q; want %q", logged, want)
+				}
+				code, stderr, logged = runScript([]string{"home", "/a/b"}, []string{"KOGEN_CAPTURE_DIR=" + captureDir, "KOGEN_APP_URL=http://127.0.0.1:8080"})
+				wantOverride := "playwright screenshot --viewport-size=393,852 http://127.0.0.1:8080/a/b " + outPNG + "\n"
+				if code != 0 || logged != wantOverride {
+					t.Fatalf("override capture: got code=%d stderr=%q logged=%q; want 0 %q", code, stderr, logged, wantOverride)
+				}
+			}
+
+			notADir := filepath.Join(t.TempDir(), "file")
+			if err := os.WriteFile(notADir, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, bad := range []struct {
+				name        string
+				args        []string
+				env         []string
+				mustContain string
+			}{
+				{name: "unset dir", args: []string{"home"}, env: nil, mustContain: "KOGEN_CAPTURE_DIR"},
+				{name: "empty dir", args: []string{"home"}, env: []string{"KOGEN_CAPTURE_DIR="}, mustContain: "KOGEN_CAPTURE_DIR"},
+				{name: "dir is file", args: []string{"home"}, env: []string{"KOGEN_CAPTURE_DIR=" + notADir}, mustContain: "KOGEN_CAPTURE_DIR"},
+				{name: "missing screen", args: nil, env: []string{"KOGEN_CAPTURE_DIR=" + captureDir}},
+				{name: "malformed screen", args: []string{"Home Page"}, env: []string{"KOGEN_CAPTURE_DIR=" + captureDir}},
+				{name: "tool failure", args: []string{"home"}, env: []string{"KOGEN_CAPTURE_DIR=" + captureDir, "FAIL_TOOL=1"}},
+			} {
+				t.Run("reject "+bad.name, func(t *testing.T) {
+					code, stderr, logged := runScript(bad.args, bad.env)
+					if code == 0 {
+						t.Fatalf("got exit=0 stderr=%q; want non-zero", stderr)
+					}
+					msg := strings.TrimSpace(stderr)
+					if msg == "" || strings.Contains(msg, "\n") || !strings.HasSuffix(msg, ".") {
+						t.Fatalf("stderr got %q; want one plain sentence", stderr)
+					}
+					if bad.mustContain != "" && !strings.Contains(msg, bad.mustContain) {
+						t.Errorf("stderr got %q; want %q", msg, bad.mustContain)
+					}
+					if logged != "" {
+						t.Errorf("tool invoked on invalid input: %q", logged)
+					}
+				})
+			}
+		})
+	}
+}
