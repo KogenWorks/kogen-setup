@@ -1,0 +1,277 @@
+package setup
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/KogenAI/kogen-loop/provider"
+	"github.com/KogenAI/kogen-loop/sys"
+	"github.com/KogenAI/kogen-verification/verify"
+)
+
+type acceptRecordFile struct {
+	Name  string           `json:"name"`
+	Lines []map[string]any `json:"lines"`
+}
+
+type acceptRecordResult struct {
+	Exit          int                `json:"exit"`
+	Err           string             `json:"err"`
+	Stderr        string             `json:"stderr"`
+	GitStatus     string             `json:"git_status"`
+	Records       []acceptRecordFile `json:"records"`
+	TempDirExists *bool              `json:"temp_dir_exists,omitempty"`
+}
+
+func acceptReadRecords(t *testing.T, repo string) []acceptRecordFile {
+	t.Helper()
+	dir := filepath.Join(repo, ".kogen", "local", "records")
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".ndjson") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	out := make([]acceptRecordFile, 0, len(names))
+	for _, name := range names {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			if line == "" {
+				continue
+			}
+			var m map[string]any
+			if err := json.Unmarshal([]byte(line), &m); err != nil {
+				t.Fatalf("invalid ndjson line %q: %v", line, err)
+			}
+			lines = append(lines, m)
+		}
+		out = append(out, acceptRecordFile{Name: name, Lines: lines})
+	}
+	return out
+}
+
+func acceptSetVersion(in *InitInput, version string) {
+	rv := reflect.ValueOf(in).Elem().FieldByName("KogenVersion")
+	if rv.IsValid() && rv.CanSet() && rv.Kind() == reflect.String {
+		rv.SetString(version)
+	}
+}
+
+func acceptEmitResult(t *testing.T, res acceptRecordResult) {
+	t.Helper()
+	b, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("RECORD-RESULT %s\n", b)
+}
+
+func TestAcceptRunRecordNative(t *testing.T) {
+	version := os.Getenv("ACCEPT_KOGEN_VERSION")
+	if version == "" {
+		version = "1.2.3-test"
+	}
+	readArgs, _ := json.Marshal(map[string]any{"path": "README.md"})
+	readCall := map[string]any{"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "read_file", "arguments": string(readArgs), "status": "completed"}
+	submitArgs, _ := json.Marshal(map[string]any{
+		"setup":   []any{},
+		"fix":     []any{},
+		"checks":  initCheckList("pass-check", "test -f README.md", "fail-check", "sh -c 'exit 2'"),
+		"protect": []any{},
+	})
+	submitCall := map[string]any{"type": "function_call", "id": "fc_2", "call_id": "call_2", "name": "submit_configuration", "arguments": string(submitArgs), "status": "completed"}
+
+	f := initNewFx(t, true,
+		func(w http.ResponseWriter) {
+			io.WriteString(w, initFrame(map[string]any{"type": "response.output_item.done", "output_index": 0, "item": readCall}))
+			io.WriteString(w, initFrame(map[string]any{"type": "response.completed", "response": map[string]any{"usage": map[string]any{
+				"input_tokens": 800, "input_tokens_details": map[string]any{"cached_tokens": 0},
+				"output_tokens": 40, "output_tokens_details": map[string]any{"reasoning_tokens": 0},
+			}}}))
+		},
+		func(w http.ResponseWriter) {
+			io.WriteString(w, initFrame(map[string]any{"type": "response.output_item.done", "output_index": 0, "item": submitCall}))
+			io.WriteString(w, initFrame(map[string]any{"type": "response.completed", "response": map[string]any{"usage": map[string]any{
+				"input_tokens": 900, "input_tokens_details": map[string]any{"cached_tokens": 0},
+				"output_tokens": 30, "output_tokens_details": map[string]any{"reasoning_tokens": 0},
+			}}}))
+		},
+	)
+	f.write("README.md", "fixture\n")
+	f.commitAll("first")
+
+	s := sys.NewWith(f.env, f.repo)
+	s.Stdout, s.Stderr = f.out, f.err
+	in := InitInput{Client: provider.NewClient("dev+12345678"), Tools: f.tools, Home: f.home}
+	acceptSetVersion(&in, version)
+	exit, err := Init(context.Background(), s, in)
+	errStr := ""
+	if err != nil {
+		errStr = err.Error()
+	}
+	acceptEmitResult(t, acceptRecordResult{
+		Exit:      exit,
+		Err:       errStr,
+		Stderr:    f.err.String(),
+		GitStatus: f.git("status", "--porcelain", "--untracked-files=all"),
+		Records:   acceptReadRecords(t, f.repo),
+	})
+}
+
+func TestAcceptRunRecordExternal(t *testing.T) {
+	f := initNewFx(t, false)
+	f.write("README.md", "external-fixture\n")
+	f.commitAll("first")
+	marker := filepath.Join(t.TempDir(), "exec-dir.txt")
+	t.Setenv("ACCEPT_EXEC_DIR_MARKER", marker)
+	f.env = append(f.env, "KOGEN_INIT_ROUTE=antigravity")
+	f.program("agy", `
+set -eu
+[ "$1" != --version ] || { echo 1.5.30; exit 0; }
+IFS= read -r prompt
+case "$*" in
+  *"--conversation init-ext"*)
+    echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"init-ext","structured_output":{"setup":[],"fix":[],"checks":[],"protect":[]}}}'
+    ;;
+  *)
+    printf '%s' "$PWD" > "$ACCEPT_EXEC_DIR_MARKER"
+    echo '{"event":"step_update","step_update":{"step_type":"tool","state":"DONE","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"README.md"},"error":null}}}'
+    echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"init-ext","structured_output":{"setup":["mix local.hex"],"fix":[],"checks":[],"protect":[]},"usage":{"input_tokens":120,"cache_read_tokens":20,"output_tokens":8,"thinking_tokens":3}}}'
+    ;;
+esac`)
+	t.Setenv("PATH", f.bin+":"+os.Getenv("PATH"))
+	exit, _, stderr, err := f.run("")
+	errStr := ""
+	if err != nil {
+		errStr = err.Error()
+	}
+	dirBytes, _ := os.ReadFile(marker)
+	execDir := strings.TrimSpace(string(dirBytes))
+	exists := false
+	if execDir != "" {
+		_, statErr := os.Stat(execDir)
+		exists = statErr == nil
+	}
+	acceptEmitResult(t, acceptRecordResult{
+		Exit:          exit,
+		Err:           errStr,
+		Stderr:        stderr,
+		GitStatus:     f.git("status", "--porcelain", "--untracked-files=all"),
+		Records:       acceptReadRecords(t, f.repo),
+		TempDirExists: &exists,
+	})
+}
+
+func TestAcceptRunRecordRefusedCheck(t *testing.T) {
+	bad := initSubmit(map[string]any{
+		"setup":   []any{},
+		"fix":     []any{},
+		"protect": []any{},
+		"checks":  []any{map[string]any{"name": "t", "run": `echo "$UNSET_ONE"`}},
+	})
+	f := initNewFx(t, true, bad, bad)
+	f.write("README.md", "fixture\n")
+	f.commitAll("first")
+	exit, _, stderr, err := f.run("")
+	errStr := ""
+	if err != nil {
+		errStr = err.Error()
+	}
+	acceptEmitResult(t, acceptRecordResult{
+		Exit:      exit,
+		Err:       errStr,
+		Stderr:    stderr,
+		GitStatus: f.git("status", "--porcelain", "--untracked-files=all"),
+		Records:   acceptReadRecords(t, f.repo),
+	})
+}
+
+func TestAcceptRunRecordPersonWait(t *testing.T) {
+	if repo := os.Getenv("ACCEPT_PERSON_WAIT_REPO"); repo != "" {
+		s := sys.NewWith(os.Environ(), repo)
+		s.Stdout, s.Stderr = os.Stdout, os.Stderr
+		code, err := Init(context.Background(), s, InitInput{
+			Client: provider.NewClient("test"),
+			Tools:  verify.Tools{Node: os.Getenv("KOGEN_NODE"), Cucumber: os.Getenv("KOGEN_CUCUMBER")},
+		})
+		if err != nil {
+			os.Exit(code)
+		}
+		os.Exit(0)
+	}
+	f := initNewFx(t, true, initNothing())
+	f.write("README.md", "fixture\n")
+	f.commitAll("first")
+	dir := filepath.Join(f.home, ".kogen", "credentials")
+	if err := os.WriteFile(filepath.Join(dir, "claude-code.json"), []byte(`{"provider":"claude-code","api_key":"fixture"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `import os,pty,select,sys
+pid,fd=pty.fork()
+if pid==0: os.execv(sys.argv[1],[sys.argv[1],'-test.run=^TestAcceptRunRecordPersonWait$'])
+data=b''
+while b'claude-code' not in data:
+ r,_,_=select.select([fd],[],[],10)
+ if not r: os.kill(pid,9); raise RuntimeError('chooser timeout')
+ try: chunk=os.read(fd,4096)
+ except OSError: break
+ if not chunk: break
+ data+=chunk
+os.write(fd,b'1\n')
+while True:
+ try:
+  if not os.read(fd,4096): break
+ except OSError: break
+_,status=os.waitpid(pid,0)
+sys.exit(os.waitstatus_to_exitcode(status))`
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(initRouteTestPython(), "-c", script, exe)
+	cmd.Env = append(os.Environ(), f.env...)
+	cmd.Env = append(cmd.Env,
+		"ACCEPT_PERSON_WAIT_REPO="+f.repo,
+		"KOGEN_NODE="+f.tools.Node,
+		"KOGEN_CUCUMBER="+f.tools.Cucumber,
+	)
+	runErr := cmd.Run()
+	exitCode := 0
+	errStr := ""
+	if runErr != nil {
+		errStr = runErr.Error()
+		if ee, ok := runErr.(*exec.ExitError); ok {
+			exitCode = ee.ExitCode()
+		} else {
+			exitCode = 1
+		}
+	}
+	acceptEmitResult(t, acceptRecordResult{
+		Exit:      exitCode,
+		Err:       errStr,
+		GitStatus: f.git("status", "--porcelain", "--untracked-files=all"),
+		Records:   acceptReadRecords(t, f.repo),
+	})
+}

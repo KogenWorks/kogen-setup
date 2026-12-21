@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/KogenAI/kogen-coordinator/git"
+	"github.com/KogenAI/kogen-coordinator/project"
 	"github.com/KogenAI/kogen-executor/executor/claudecode"
 	"github.com/KogenAI/kogen-loop/sys"
 )
@@ -389,8 +390,8 @@ func TestInitExternalDiscoveryKeepsCheckout(t *testing.T) {
 				if !strings.Contains(f.read("README.md"), "agent edit\n") {
 					t.Error("README.md edit did not remain in place")
 				}
-				if f.exists(".kogen") || f.head() != headBefore {
-					t.Error("init wrote .kogen or moved HEAD")
+				if f.exists(project.ConfigPath) || f.exists(project.ModelsPath) || f.head() != headBefore {
+					t.Error("init wrote configuration or moved HEAD")
 				}
 			},
 		},
@@ -412,8 +413,8 @@ func TestInitExternalDiscoveryKeepsCheckout(t *testing.T) {
 			wantReason:  "baseline_changed",
 			wantMention: "index",
 			check: func(t *testing.T, f *initFx, headBefore string) {
-				if f.exists(".kogen") || f.head() != headBefore {
-					t.Error("init wrote .kogen or moved HEAD")
+				if f.exists(project.ConfigPath) || f.exists(project.ModelsPath) || f.head() != headBefore {
+					t.Error("init wrote configuration or moved HEAD")
 				}
 			},
 		},
@@ -424,8 +425,8 @@ func TestInitExternalDiscoveryKeepsCheckout(t *testing.T) {
 			wantReason:  "head_moved",
 			wantMention: "HEAD",
 			check: func(t *testing.T, f *initFx, headBefore string) {
-				if f.exists(".kogen") {
-					t.Error("init wrote .kogen")
+				if f.exists(project.ConfigPath) || f.exists(project.ModelsPath) {
+					t.Error("init wrote configuration")
 				}
 			},
 		},
@@ -436,8 +437,8 @@ func TestInitExternalDiscoveryKeepsCheckout(t *testing.T) {
 			wantReason:  "execution_state_changed",
 			wantMention: ".git/hooks/pre-commit",
 			check: func(t *testing.T, f *initFx, headBefore string) {
-				if f.exists(".kogen") || f.head() != headBefore {
-					t.Error("init wrote .kogen or moved HEAD")
+				if f.exists(project.ConfigPath) || f.exists(project.ModelsPath) || f.head() != headBefore {
+					t.Error("init wrote configuration or moved HEAD")
 				}
 			},
 		},
@@ -449,8 +450,8 @@ func TestInitExternalDiscoveryKeepsCheckout(t *testing.T) {
 			wantMention: "core.hooksPath",
 			wantExclude: "/secret/hooks/sentinel-value",
 			check: func(t *testing.T, f *initFx, headBefore string) {
-				if f.exists(".kogen") || f.head() != headBefore {
-					t.Error("init wrote .kogen or moved HEAD")
+				if f.exists(project.ConfigPath) || f.exists(project.ModelsPath) || f.head() != headBefore {
+					t.Error("init wrote configuration or moved HEAD")
 				}
 			},
 		},
@@ -474,8 +475,8 @@ func TestInitExternalDiscoveryKeepsCheckout(t *testing.T) {
 				if !strings.Contains(f.read("README.md"), "agent edit\n") {
 					t.Error("README.md edit did not remain in place")
 				}
-				if f.exists(".kogen") || f.head() != headBefore {
-					t.Error("init wrote .kogen or moved HEAD")
+				if f.exists(project.ConfigPath) || f.exists(project.ModelsPath) || f.head() != headBefore {
+					t.Error("init wrote configuration or moved HEAD")
 				}
 			},
 		},

@@ -157,10 +157,9 @@ func TestIntegrityRestoreExistingFiles(t *testing.T) {
 
 func TestInitFailedWriteRemovesNewDirectories(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		preDir  bool
-		wantDir bool
-	}{{"no .kogen before", false, false}, {"empty .kogen before", true, true}} {
+		name   string
+		preDir bool
+	}{{"no .kogen before", false}, {"empty .kogen before", true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := initNewFx(t, true, initNothing())
 			f.write("README.md", "# fixture\n")
@@ -183,11 +182,11 @@ func TestInitFailedWriteRemovesNewDirectories(t *testing.T) {
 			if strings.Contains(out, "Initialized Kogen") {
 				t.Fatalf("output %q", out)
 			}
-			if f.exists(project.ConfigPath) {
-				t.Fatal("project.yaml left behind")
+			if f.exists(project.ConfigPath) || f.exists(project.ModelsPath) {
+				t.Fatal("configuration left behind")
 			}
-			if got := f.exists(".kogen"); got != tc.wantDir {
-				t.Fatalf(".kogen exists %v, want %v", got, tc.wantDir)
+			if tc.preDir && !f.exists(".kogen") {
+				t.Fatal(".kogen removed, want kept")
 			}
 			if s := f.dirtyPaths(); s != "" {
 				t.Fatalf("status %q", s)

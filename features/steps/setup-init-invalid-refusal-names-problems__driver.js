@@ -26,7 +26,7 @@ func acceptInvalidRefusalRun(t *testing.T, label string, script ...initSSE) {
 	f.commitAll("a")
 	head := f.head()
 	e := f.wantError("provider", "init_invalid", 4)
-	if e.Detail != ${JSON.stringify(detail)} || f.exists(".kogen") || f.head() != head || f.dirtyPaths() != "" {
+	if e.Detail != ${JSON.stringify(detail)} || f.exists(".kogen/project.yaml") || f.exists(".kogen/models.yaml") || f.head() != head || f.dirtyPaths() != "" {
 		t.Fatalf("%v %q", e, f.dirtyPaths())
 	}
 	if len(f.requests()) != 2 {

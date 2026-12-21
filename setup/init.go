@@ -24,6 +24,7 @@ import (
 
 	"github.com/KogenAI/kogen-coordinator/git"
 	"github.com/KogenAI/kogen-coordinator/project"
+	"github.com/KogenAI/kogen-coordinator/record"
 	"github.com/KogenAI/kogen-executor/agent"
 	"github.com/KogenAI/kogen-executor/executor"
 	"github.com/KogenAI/kogen-loop/provider"
@@ -90,6 +91,8 @@ type InitInput struct {
 	Tools verify.Tools
 	// Home is the home directory holding ~/.kogen/credentials; "" means $HOME of the session.
 	Home string
+	// KogenVersion is written to run_start.kogen_version in the run record.
+	KogenVersion string
 }
 
 // Init is `kogen init` in the Git repository containing the session's working directory
@@ -332,14 +335,46 @@ func initTrackedManifests(repo *git.Repo, head string) ([]string, map[string]str
 	return tracked, manifests, nil
 }
 
-func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.Repo, root, head string, modelsExist bool) error {
+func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.Repo, root, head string, modelsExist bool) (retErr error) {
 	home := in.Home
 	if home == "" {
 		home = s.Getenv("HOME")
 	}
-	route, err := initSelectRoute(s, home)
+	route, waited, waitMS, err := initSelectRouteTimed(s, home)
 	if err != nil {
 		return err
+	}
+	if err := s.Err(); err != nil {
+		return err
+	}
+	if err := initEnsureExclude(repo, initIgnore); err != nil {
+		return err
+	}
+	rec, _ := record.Open(root, record.Options{
+		Command:      "init",
+		Root:         root,
+		KogenVersion: in.KogenVersion,
+		HEAD:         head,
+		Lineup:       map[string]record.LineupEntry{"init": initLineupEntry(route)},
+	})
+	stage := "detect"
+	defer func() {
+		if retErr == nil {
+			_ = rec.Close(record.Outcome{Outcome: "ok"})
+			return
+		}
+		_ = rec.Close(record.Outcome{
+			Outcome:     "failed",
+			ErrorClass:  initErrorClass(retErr),
+			FailedStage: stage,
+			FirstError:  initOneLine(retErr.Error()),
+		})
+	}()
+	if waited {
+		_ = rec.Event("detect", "wait", map[string]any{
+			"kind":    "person",
+			"wall_ms": waitMS,
+		})
 	}
 	s.Progress("kogen: detecting the project's commands")
 	tracked, manifests, err := initTrackedManifests(repo, head)
@@ -358,17 +393,19 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 	spec := initDiscoverSpec(repo, head, tracked, manifests)
 	quintAvailable := initQuintAvailable(in.Tools)
 	detected.Checks = append(detected.Checks, spec.checks(quintAvailable, detected.Checks)...)
-	proposed, err := initAsk(ctx, s, in, route, home, root, repo, head, detected, tracked, sources, manifests)
+	stage = "ask"
+	proposed, err := initAsk(ctx, s, in, rec, route, home, root, repo, head, detected, tracked, sources, manifests)
 	if err != nil {
 		return err
 	}
+	stage = "verify"
 	clone := sys.TmpPath("kogen-init")
 	defer os.RemoveAll(clone)
 	if err := initCommittedCopy(s, repo, root, clone, tracked); err != nil {
 		return err
 	}
 	candidates := initMerge(detected, proposed)
-	res, err := initVerify(ctx, s, in, repo, clone, tracked, candidates, detected.Runner, spec.bindings)
+	res, err := initVerify(ctx, s, in, rec, repo, clone, tracked, candidates, detected.Runner, spec.bindings)
 	if err != nil {
 		return err
 	}
@@ -376,6 +413,7 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 	res.setup, res.checks = initSelectOverlap(res.setup, res.checks, detected.Setup, manifests, tracked)
 	res.filterProtect(candidates.Protect, manifests)
 
+	stage = "write"
 	cfg := &project.Config{Setup: res.setup, Fix: res.fix, Checks: res.checks, Protect: res.protect, Acceptance: res.acceptance}
 	files := map[string]string{}
 	if !modelsExist {
@@ -464,6 +502,7 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 	if len(found) > 0 {
 		s.Puts("Note: Kogen gives its models README.md only; it does not read " + strings.Join(found, ", "))
 	}
+	stage = "commit"
 	sha, err := initCommit(s, repo, paths, head)
 	if err != nil {
 		return err
@@ -471,6 +510,51 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 	s.Puts("Commit: " + sha + " Add Kogen configuration")
 	initNextLines(s, written)
 	return nil
+}
+
+func initEnsureExclude(repo *git.Repo, line string) error {
+	gitDir, err := repo.GitDir()
+	if err != nil {
+		return err
+	}
+	excludePath := filepath.Join(gitDir, "info", "exclude")
+	existing := initRead(excludePath)
+	updated := initWithLine(existing, line)
+	if updated == existing {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(excludePath), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(excludePath, []byte(updated), 0o644)
+}
+
+func initLineupEntry(route initRoute) record.LineupEntry {
+	role := route.models()["shape"]
+	tool := role.Provider
+	if role.Executor != "" {
+		tool = role.Executor
+	}
+	return record.LineupEntry{
+		Tool:   tool,
+		Model:  role.Model,
+		Effort: role.Effort,
+	}
+}
+
+func initErrorClass(err error) string {
+	if se, ok := sys.AsError(err); ok {
+		return se.Class
+	}
+	var interrupted *sys.Interrupted
+	if errors.As(err, &interrupted) {
+		return "interrupted"
+	}
+	return "internal"
+}
+
+func initOneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // initList renders kept entries for the summary, "none" when there are none.
@@ -492,7 +576,7 @@ func initNextLines(s *sys.Session, cfg *project.Config) {
 
 // ---- SET-11: one request to the shaping model ----
 
-func initAsk(ctx context.Context, s *sys.Session, in InitInput, route initRoute, home, root string, repo *git.Repo, head string, detected project.Detected, tracked []string, sources, manifests map[string]string) (InitProposal, error) {
+func initAsk(ctx context.Context, s *sys.Session, in InitInput, rec *record.Writer, route initRoute, home, root string, repo *git.Repo, head string, detected project.Detected, tracked []string, sources, manifests map[string]string) (InitProposal, error) {
 	role := route.models()["shape"]
 	s.Progress(fmt.Sprintf("kogen: asking %s/%s about the project's commands", role.Model, role.Effort))
 	t0 := time.Now()
@@ -530,7 +614,7 @@ func initAsk(ctx context.Context, s *sys.Session, in InitInput, route initRoute,
 	var err error
 	if role.External() {
 		var rounds []executor.Usage
-		proposal, rounds, err = initExternalConverse(ctx, s, home, role, input, ctxInfo)
+		proposal, rounds, err = initExternalConverse(ctx, s, rec, home, role, input, ctxInfo)
 		usageLine = initExternalUsageLine(rounds)
 	} else {
 		var usage provider.Usage
@@ -540,7 +624,7 @@ func initAsk(ctx context.Context, s *sys.Session, in InitInput, route initRoute,
 		requestSession.Stdout, requestSession.Stderr = s.Stdout, s.Stderr
 		requestCtx, cancel := context.WithCancel(ctx)
 		stop := context.AfterFunc(s.Context(), cancel)
-		proposal, usage, err = initConverse(requestCtx, requestSession, in, provider.Role{Provider: role.Provider, Model: role.Model, Effort: role.Effort, BaseURL: role.BaseURL}, input, ctxInfo, repo, head)
+		proposal, usage, err = initConverse(requestCtx, requestSession, in, rec, provider.Role{Provider: role.Provider, Model: role.Model, Effort: role.Effort, BaseURL: role.BaseURL}, input, ctxInfo, repo, head)
 		stop()
 		cancel()
 		if interrupted := s.Err(); interrupted != nil {
@@ -667,18 +751,37 @@ func initReadTrackedFile(repo *git.Repo, head string, tracked []string, rawPath 
 // initConverse asks, answers read_file calls against committed tracked files at HEAD, and asks
 // once more with the correction when the answer is missing or invalid; a second failure ends
 // init (provider/init_invalid).
-func initConverse(ctx context.Context, s *sys.Session, in InitInput, role provider.Role, input []any, vctx InitContext, repo *git.Repo, head string) (InitProposal, provider.Usage, error) {
+func initConverse(ctx context.Context, s *sys.Session, in InitInput, rec *record.Writer, role provider.Role, input []any, vctx InitContext, repo *git.Repo, head string) (InitProposal, provider.Usage, error) {
 	var usage provider.Usage
 	defs := agent.AsAny(InitToolDefinitions(SubmitConfigurationTool, tools.ReadFileTool))
 	// The setup conversation has no records of its own; its cache identity lives as long as it.
 	cacheID := newCacheID()
 	invalidAttempts := 0
+	round := 0
 	for {
+		round++
+		turnStart := time.Now()
 		resp, err := in.Client.Respond(ctx, s, conversationRequest(provider.Request{
 			Role: role, Instructions: InitInstructions(), Input: input, Tools: defs,
 		}, cacheID), nil)
 		if err != nil {
 			return InitProposal{}, usage, err
+		}
+		if rec != nil {
+			_ = rec.Event("ask", "model_turn", map[string]any{
+				"role":    "init",
+				"round":   round,
+				"model":   role.Model,
+				"effort":  role.Effort,
+				"wall_ms": time.Since(turnStart).Milliseconds(),
+				"usage": map[string]any{
+					"input":     resp.Usage.Input,
+					"cached":    resp.Usage.Cached,
+					"write":     0,
+					"output":    resp.Usage.Output,
+					"reasoning": resp.Usage.Reasoning,
+				},
+			})
 		}
 		usage = usage.Add(resp.Usage)
 		calls := tools.Calls(resp.Items)
@@ -2244,6 +2347,7 @@ type initRunTime struct {
 type initRunLog struct {
 	runs          []initRunTime
 	budgetStopped bool
+	rec           *record.Writer
 }
 
 // initTimedExec runs a verification command through initExec and prints its end line
@@ -2255,8 +2359,18 @@ func initTimedExec(s *sys.Session, log *initRunLog, tools verify.Tools, label, c
 	if err != nil {
 		return r, err
 	}
-	elapsed := time.Since(start).Truncate(time.Second)
+	dur := time.Since(start)
+	elapsed := dur.Truncate(time.Second)
 	log.runs = append(log.runs, initRunTime{label: label, elapsed: elapsed})
+	if log.rec != nil {
+		_ = log.rec.Event("verify", "check_run", map[string]any{
+			"name":    label,
+			"command": command,
+			"wall_ms": dur.Milliseconds(),
+			"exit":    r.Status,
+			"source":  "run",
+		})
+	}
 	if r.TimedOut {
 		s.Progress(fmt.Sprintf("kogen: %s timed out after %s", label, elapsed))
 		if capped {
@@ -2296,14 +2410,14 @@ func initRerunCheck(s *sys.Session, in InitInput, repo *git.Repo, gitDir, clone 
 	return r, err
 }
 
-func initVerify(ctx context.Context, s *sys.Session, in InitInput, repo *git.Repo, clone string, tracked []string, candidates InitProposal, runner, bindings string) (initResult, error) {
+func initVerify(ctx context.Context, s *sys.Session, in InitInput, rec *record.Writer, repo *git.Repo, clone string, tracked []string, candidates InitProposal, runner, bindings string) (initResult, error) {
 	gitDir, err := repo.GitDir()
 	if err != nil {
 		return initResult{}, err
 	}
 	var res initResult
 	budget := initBudget{deadline: time.Now().Add(initVerifyLimit)}
-	log := &initRunLog{}
+	log := &initRunLog{rec: rec}
 	// Setup runs before every Build, so each entry must run twice on the same tree (SET-12).
 	for i, cmd := range candidates.Setup {
 		n := i + 1

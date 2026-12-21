@@ -155,7 +155,8 @@ async function runInit(action, opts = {}) {
     const preexistingExists = fs.existsSync(path.join(repo, 'preexisting.txt'));
     const preexistingContent = preexistingExists ? fs.readFileSync(path.join(repo, 'preexisting.txt'), 'utf8') : null;
     const scratchExists = fs.existsSync(path.join(repo, 'scratch.txt'));
-    const kogenExists = fs.existsSync(path.join(repo, '.kogen'));
+    const kogenDir = path.join(repo, '.kogen');
+    const kogenExists = fs.existsSync(kogenDir) && fs.readdirSync(kogenDir).some(name => name !== 'local');
     const kogenProjectExists = fs.existsSync(path.join(repo, '.kogen', 'project.yaml'));
     const kogenModelsExists = fs.existsSync(path.join(repo, '.kogen', 'models.yaml'));
     const kogenLocalNoteExists = fs.existsSync(path.join(repo, '.kogen', 'local', 'note.txt'));

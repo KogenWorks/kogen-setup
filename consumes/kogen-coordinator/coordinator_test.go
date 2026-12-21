@@ -71,7 +71,9 @@ func TestRepositoryAndConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(loaded.Setup, cfg.Setup) || !reflect.DeepEqual(loaded.Fix, cfg.Fix) || !reflect.DeepEqual(loaded.Checks, cfg.Checks) || !reflect.DeepEqual(loaded.Protect, cfg.Protect) || !reflect.DeepEqual(loaded.Acceptance, cfg.Acceptance) {
+	wantAcceptance := *cfg.Acceptance
+	wantAcceptance.Timeout = project.DefaultAcceptanceTimeout
+	if !reflect.DeepEqual(loaded.Setup, cfg.Setup) || !reflect.DeepEqual(loaded.Fix, cfg.Fix) || !reflect.DeepEqual(loaded.Checks, cfg.Checks) || !reflect.DeepEqual(loaded.Protect, cfg.Protect) || !reflect.DeepEqual(loaded.Acceptance, &wantAcceptance) {
 		t.Fatalf("config: %+v", loaded)
 	}
 	s := sys.NewWith(env, root)

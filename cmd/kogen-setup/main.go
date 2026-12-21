@@ -52,8 +52,9 @@ func main() {
 	s := sys.NewWith(env, os.Args[1])
 	s.Stdout, s.Stderr = os.Stderr, os.Stderr
 	exit, err := setup.Init(s.Context(), s, setup.InitInput{
-		Client: provider.NewClient("dev"),
-		Tools:  verify.Tools{Node: os.Getenv("KOGEN_NODE"), Quint: os.Getenv("KOGEN_QUINT"), Cucumber: os.Getenv("KOGEN_CUCUMBER")},
+		Client:       provider.NewClient("dev"),
+		Tools:        verify.Tools{Node: os.Getenv("KOGEN_NODE"), Quint: os.Getenv("KOGEN_QUINT"), Cucumber: os.Getenv("KOGEN_CUCUMBER")},
+		KogenVersion: "dev",
 	})
 	r := result{Exit: exit}
 	if err != nil {

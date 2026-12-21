@@ -9,8 +9,11 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/KogenAI/kogen-coordinator/project"
+	"github.com/KogenAI/kogen-coordinator/record"
 	"github.com/KogenAI/kogen-executor/executor"
 	"github.com/KogenAI/kogen-executor/executor/antigravity"
 	"github.com/KogenAI/kogen-executor/executor/claudecode"
@@ -25,15 +28,20 @@ func (r initRoute) selected(s *sys.Session) {
 }
 
 func initSelectRoute(s *sys.Session, home string) (initRoute, error) {
+	route, _, _, err := initSelectRouteTimed(s, home)
+	return route, err
+}
+
+func initSelectRouteTimed(s *sys.Session, home string) (initRoute, bool, int64, error) {
 	// agy manages its own login. An installation alone must never select it
 	// or turn a single saved route into an interactive choice.
 	if s.Getenv("KOGEN_INIT_ROUTE") == project.ExecutorAntigravity {
 		if _, err := exec.LookPath("agy"); err != nil {
-			return initRoute{}, sys.Fail("provider", "selection_required", "KOGEN_INIT_ROUTE=antigravity requires agy on PATH", 4)
+			return initRoute{}, false, 0, sys.Fail("provider", "selection_required", "KOGEN_INIT_ROUTE=antigravity requires agy on PATH", 4)
 		}
 		route := initRoute{project.ExecutorAntigravity, "gemini-4-neon"}
 		route.selected(s)
-		return route, nil
+		return route, false, 0, nil
 	}
 	var routes []initRoute
 	for _, p := range provider.Catalog() {
@@ -54,16 +62,18 @@ func initSelectRoute(s *sys.Session, home string) (initRoute, error) {
 	if len(routes) == 0 {
 		for _, line := range provider.Status(home) {
 			if strings.HasPrefix(line, "openai-compatible:") {
-				return initRoute{}, sys.Fail("provider", "login", "OpenAI-compatible requires a host/base URL and model; a saved key alone is not a route. Sign in with a supported provider using kogen provider login.", 4)
+				return initRoute{}, false, 0, sys.Fail("provider", "login", "OpenAI-compatible requires a host/base URL and model; a saved key alone is not a route. Sign in with a supported provider using kogen provider login.", 4)
 			}
 		}
 		e := sys.Fail("provider", "login", "not signed in; run kogen provider login for a supported provider", 4)
 		e.Lines = initLoginRouteLines()
-		return initRoute{}, e
+		return initRoute{}, false, 0, e
 	}
 	if route, set, err := initRouteFromEnv(s, routes); set {
-		return route, err
+		return route, false, 0, err
 	}
+	waited := false
+	var waitMS int64
 	if len(routes) > 1 {
 		s.Progress("Select a route for discovery and the initial shape, build and review roles:")
 		for i, r := range routes {
@@ -71,20 +81,23 @@ func initSelectRoute(s *sys.Session, home string) (initRoute, error) {
 		}
 		st, err := os.Stdin.Stat()
 		if err != nil || st.Mode()&os.ModeCharDevice == 0 {
-			return initRoute{}, sys.Fail("provider", "selection_required", initRouteNonterminalMessage(routes), 4)
+			return initRoute{}, false, 0, sys.Fail("provider", "selection_required", initRouteNonterminalMessage(routes), 4)
 		}
+		waitStart := time.Now()
 		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		waitMS = time.Since(waitStart).Milliseconds()
 		if err != nil {
-			return initRoute{}, sys.Fail("provider", "selection_required", "select a route; no choice was made", 4)
+			return initRoute{}, false, 0, sys.Fail("provider", "selection_required", "select a route; no choice was made", 4)
 		}
 		n, err := strconv.Atoi(strings.TrimSpace(line))
 		if err != nil || n < 1 || n > len(routes) {
-			return initRoute{}, sys.Fail("provider", "selection_required", "invalid route selection", 4)
+			return initRoute{}, false, 0, sys.Fail("provider", "selection_required", "invalid route selection", 4)
 		}
+		waited = true
 		routes = routes[n-1 : n]
 	}
 	routes[0].selected(s)
-	return routes[0], nil
+	return routes[0], waited, waitMS, nil
 }
 
 // initLoginRouteLines is the fixed detail under the no-login refusal. The variable names are
@@ -141,7 +154,7 @@ func initRenderModels(route initRoute) string {
 	return b.String()
 }
 
-func initExternalConverse(ctx context.Context, s *sys.Session, home string, role project.Role, input []any, vctx InitContext) (InitProposal, []executor.Usage, error) {
+func initExternalConverse(ctx context.Context, s *sys.Session, rec *record.Writer, home string, role project.Role, input []any, vctx InitContext) (InitProposal, []executor.Usage, error) {
 	dir, err := os.MkdirTemp("", "kogen-init-executor-")
 	if err != nil {
 		return InitProposal{}, nil, err
@@ -177,8 +190,33 @@ func initExternalConverse(ctx context.Context, s *sys.Session, home string, role
 			return InitProposal{}, nil, err
 		}
 	}
+	var currentRound atomic.Int64
+	currentRound.Store(1)
+	var emit executor.Sink
+	if rec != nil {
+		emit = func(ev map[string]any) {
+			name, _ := ev["event"].(string)
+			if name == "" {
+				return
+			}
+			if name == "executor_tool" {
+				_ = rec.Event("ask", "tool_use", initToolUseFields(int(currentRound.Load()), ev))
+				return
+			}
+			if strings.HasPrefix(name, "executor_") {
+				fields := make(map[string]any, len(ev))
+				for k, v := range ev {
+					if k == "event" {
+						continue
+					}
+					fields[k] = v
+				}
+				_ = rec.Event("ask", name, fields)
+			}
+		}
+	}
 	body, _ := json.Marshal(input)
-	session, err := a.Start(ctx, executor.Task{Role: executor.RoleShape, Root: root, Home: home, Dir: dir, Model: role.Model, Effort: role.Effort, Schema: schema, Brief: executor.Brief{Stable: InitInstructions(), Dynamic: string(body)}}, nil)
+	session, err := a.Start(ctx, executor.Task{Role: executor.RoleShape, Root: root, Home: home, Dir: dir, Model: role.Model, Effort: role.Effort, Schema: schema, Brief: executor.Brief{Stable: InitInstructions(), Dynamic: string(body)}}, emit)
 	if guard != nil {
 		if guardErr := guard.check(); guardErr != nil {
 			if session != nil {
@@ -195,8 +233,25 @@ func initExternalConverse(ctx context.Context, s *sys.Session, home string, role
 	feedback := ""
 	var problems []string
 	for attempt := 0; attempt < 2; attempt++ {
+		round := attempt + 1
+		currentRound.Store(int64(round))
 		problems = nil
+		turnStart := time.Now()
 		result, err := session.Round(ctx, executor.Input{Feedback: feedback})
+		if rec != nil {
+			modelName := result.Usage.Model
+			if modelName == "" {
+				modelName = role.Model
+			}
+			_ = rec.Event("ask", "model_turn", map[string]any{
+				"role":    "init",
+				"round":   round,
+				"model":   modelName,
+				"effort":  role.Effort,
+				"wall_ms": time.Since(turnStart).Milliseconds(),
+				"usage":   initExternalUsageMap(result.Usage),
+			})
+		}
 		rounds = append(rounds, result.Usage)
 		if guard != nil {
 			if guardErr := guard.check(); guardErr != nil {
@@ -240,4 +295,85 @@ func initExternalUsageLine(rounds []executor.Usage) string {
 		sum = sum.Add(r)
 	}
 	return sum.Line()
+}
+
+func initExternalUsageMap(u executor.Usage) map[string]any {
+	opt := func(p *int) any {
+		if p == nil {
+			return nil
+		}
+		return *p
+	}
+	complete := u.Input != nil && u.Cached != nil && u.Output != nil
+	write := opt(u.CacheWrite)
+	if write == nil && complete {
+		write = 0
+	}
+	reasoning := opt(u.Reasoning)
+	if reasoning == nil && complete {
+		reasoning = 0
+	}
+	return map[string]any{
+		"input":     opt(u.Input),
+		"cached":    opt(u.Cached),
+		"write":     write,
+		"output":    opt(u.Output),
+		"reasoning": reasoning,
+	}
+}
+
+func initToolUseFields(round int, ev map[string]any) map[string]any {
+	name, _ := ev["name"].(string)
+	if name == "" {
+		name, _ = ev["tool"].(string)
+	}
+	if name == "" {
+		name = "unknown"
+	}
+	if rn, ok := initInt64Field(ev["round"]); ok && rn >= 0 {
+		round = int(rn)
+	}
+	elapsedMS, _ := initInt64Field(ev["elapsed_ms"])
+	if elapsedMS < 0 {
+		elapsedMS = 0
+	}
+	return map[string]any{
+		"role":       "init",
+		"round":      round,
+		"name":       name,
+		"elapsed_ms": elapsedMS,
+		"status":     initExecutorToolStatus(ev),
+	}
+}
+
+func initExecutorToolStatus(ev map[string]any) string {
+	if denied, _ := ev["denied"].(bool); denied {
+		return "refused"
+	}
+	if resErr, _ := ev["result_error"].(bool); resErr {
+		return "failed"
+	}
+	if isErr, _ := ev["is_error"].(bool); isErr {
+		return "failed"
+	}
+	if unans, _ := ev["unanswered"].(bool); unans {
+		return "failed"
+	}
+	return "ok"
+}
+
+func initInt64Field(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	case float64:
+		return int64(n), true
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return i, true
+		}
+	}
+	return 0, false
 }

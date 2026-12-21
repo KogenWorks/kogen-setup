@@ -22,7 +22,7 @@ go test -race -count=1 ./contract/...
 Each item is asserted so that changing it fails the suite.
 
 - `init-signature`, `api_test.go`: `setup.Init` is `func(context.Context, *sys.Session, setup.InitInput) (int, error)`.
-- `init-input`, `TestInitInputFields`: `InitInput` has the fields `Client *provider.Client`, `Tools verify.Tools` and `Home string`, in that order.
+- `init-input`, `TestInitInputFields`: `InitInput` has the fields `Client *provider.Client`, `Tools verify.Tools`, `Home string` and `KogenVersion string`, in that order.
 - `home-from-session`, `TestInitReadsTheLoginUnderTheSessionsHome`: with `Home` empty, as kogen leaves it, the login is read under the session's HOME.
 - `exit-success`, `TestInitSucceedsWithExitZero`: exit 0 and a nil error for the first commit of an empty repository, a configured project, and a project already initialized (no commit, no request, the "already initialized" lines).
 - `exit-sys-error`, `TestInitRefusalsAreSysErrorsWithTheirExit`: refusals are `*sys.Error`s and Init's exit is their `Exit`: `environment/not_a_git_repo` 3, `environment/git_identity_missing` 3, `environment/no_commits` 3, `environment/dirty_tree` 5, `environment/project_config_invalid` 3, `provider/login` 4, `provider/init_invalid` 4 (two answers without a valid call), `environment/commit_failed` 3. Nothing is committed.
@@ -47,6 +47,7 @@ Every exported member of `setup` that kogen uses has one row.
 | `setup.InitInput.Client` | kogen | `kogen/cli/engine.go` | `TestInitInputFields`, `TestInitAsksTheShapingModelOnceWithTheSubmitTool` |
 | `setup.InitInput.Tools` | kogen | `kogen/cli/engine.go` | `TestInitInputFields`, `TestInitWritesTheConfigurationAndTheBridgeInOneCommit`, `TestInitWithoutABridgeWritesNoStepsReadme` |
 | `setup.InitInput.Home` (left empty) | kogen | `kogen/cli/engine.go` | `TestInitInputFields`, `TestInitReadsTheLoginUnderTheSessionsHome` |
+| `setup.InitInput.KogenVersion` | kogen | `kogen/cli/engine.go` | `TestInitInputFields` |
 | `setup.InitInstructions` | kogen tests | the prompt move from kogen-executor's `agent` (`agent.Prompt(agent.Init)`) | `TestInitAsksTheShapingModelOnceWithTheSubmitTool`, `TestInitPolicyIsThePromptAndItsSubmitTool` |
 | `setup.InitToolDefinitions`, `setup.SubmitConfigurationTool` | kogen tests (the request fixtures that list every tool definition) | the prompt move from kogen-executor's `agent` (`agent.Defs`, `agent.SubmitConfigurationTool`) | `TestInitAsksTheShapingModelOnceWithTheSubmitTool`, `TestInitPolicyIsThePromptAndItsSubmitTool` |
 

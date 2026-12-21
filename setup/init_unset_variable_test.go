@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/KogenAI/kogen-coordinator/project"
 )
 
 func TestInitUnsetVariablesAssigningDefaults(t *testing.T) {
@@ -208,7 +210,7 @@ func TestInitRefusesUnsetVariablesInCommands(t *testing.T) {
 		f.write("notes.txt", "x\n")
 		f.commitAll("a")
 		f.wantError("provider", "init_invalid", 4)
-		if f.exists(".kogen") {
+		if f.exists(project.ConfigPath) || f.exists(project.ModelsPath) {
 			t.Fatal("configuration written")
 		}
 		reqs := f.requests()

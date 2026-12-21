@@ -28,6 +28,7 @@ func TestInitInputFields(t *testing.T) {
 		{"Client", reflect.TypeOf((*provider.Client)(nil))},
 		{"Tools", reflect.TypeOf(verify.Tools{})},
 		{"Home", reflect.TypeOf("")},
+		{"KogenVersion", reflect.TypeOf("")},
 	}
 	equal(t, "fields", typ.NumField(), len(want))
 	for i, w := range want {

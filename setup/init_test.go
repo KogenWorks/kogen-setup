@@ -1299,7 +1299,7 @@ func TestInitTwoInvalidAnswersEndWithNothingWritten(t *testing.T) {
 			f.commitAll("a")
 			head := f.head()
 			e := f.wantError("provider", "init_invalid", 4)
-			if e.Detail != "the model did not return a valid configuration; nothing was written" || f.exists(".kogen") || f.head() != head || f.dirtyPaths() != "" {
+			if e.Detail != "the model did not return a valid configuration; nothing was written" || f.exists(project.ConfigPath) || f.exists(project.ModelsPath) || f.head() != head || f.dirtyPaths() != "" {
 				t.Fatalf("%v %q", e, f.dirtyPaths())
 			}
 			if len(f.requests()) != 2 {
@@ -1322,7 +1322,7 @@ func TestInitProviderFailureEndsInitWithoutWriting(t *testing.T) {
 	f.commitAll("a")
 	_, _, _, err := f.run("")
 	e, ok := sys.AsError(err)
-	if !ok || e.Class != "provider" || f.exists(".kogen") {
+	if !ok || e.Class != "provider" || f.exists(project.ConfigPath) || f.exists(project.ModelsPath) {
 		t.Fatalf("err %v", err)
 	}
 }

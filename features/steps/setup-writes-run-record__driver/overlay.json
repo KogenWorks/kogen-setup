@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "setup/setup_writes_run_record_acceptance_test.go": "features/steps/setup-writes-run-record__driver/record_test.go.txt"
+  }
+}

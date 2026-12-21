@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/KogenAI/kogen-coordinator/project"
@@ -220,5 +221,99 @@ func TestInitExternalUsageLine(t *testing.T) {
 		if got := initExternalUsageLine(tc.rounds); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
+	}
+}
+
+func TestInitToolUseFields(t *testing.T) {
+	parallel(t)
+	tests := []struct {
+		name  string
+		round int
+		ev    map[string]any
+		want  map[string]any
+	}{
+		{
+			name:  "ok tool keeps fallback round",
+			round: 2,
+			ev:    map[string]any{"event": "executor_tool", "name": "Read", "denied": false, "result_error": false},
+			want:  map[string]any{"role": "init", "round": 2, "name": "Read", "elapsed_ms": int64(0), "status": "ok"},
+		},
+		{
+			name:  "denied tool is refused and uses event round",
+			round: 1,
+			ev:    map[string]any{"event": "executor_tool", "name": "Write", "round": 3, "denied": true, "elapsed_ms": int64(12)},
+			want:  map[string]any{"role": "init", "round": 3, "name": "Write", "elapsed_ms": int64(12), "status": "refused"},
+		},
+		{
+			name:  "result_error is failed",
+			round: 1,
+			ev:    map[string]any{"event": "executor_tool", "name": "Bash", "result_error": true, "elapsed_ms": 5},
+			want:  map[string]any{"role": "init", "round": 1, "name": "Bash", "elapsed_ms": int64(5), "status": "failed"},
+		},
+		{
+			name:  "is_error is failed",
+			round: 1,
+			ev:    map[string]any{"event": "executor_tool", "name": "Bash", "is_error": true},
+			want:  map[string]any{"role": "init", "round": 1, "name": "Bash", "elapsed_ms": int64(0), "status": "failed"},
+		},
+		{
+			name:  "unanswered is failed",
+			round: 1,
+			ev:    map[string]any{"event": "executor_tool", "name": "Write", "unanswered": true},
+			want:  map[string]any{"role": "init", "round": 1, "name": "Write", "elapsed_ms": int64(0), "status": "failed"},
+		},
+		{
+			name:  "empty name defaults to unknown and negative elapsed clamps",
+			round: 1,
+			ev:    map[string]any{"event": "executor_tool", "elapsed_ms": -4},
+			want:  map[string]any{"role": "init", "round": 1, "name": "unknown", "elapsed_ms": int64(0), "status": "ok"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := initToolUseFields(tc.round, tc.ev)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInitExternalUsageMap(t *testing.T) {
+	parallel(t)
+	n := func(v int) *int { return &v }
+	tests := []struct {
+		name  string
+		usage executor.Usage
+		want  map[string]any
+	}{
+		{
+			name:  "complete without write or reasoning defaults them to zero",
+			usage: executor.Usage{Input: n(100), Cached: n(20), Output: n(10)},
+			want:  map[string]any{"input": 100, "cached": 20, "write": 0, "output": 10, "reasoning": 0},
+		},
+		{
+			name:  "partial missing keeps nulls",
+			usage: executor.Usage{Input: n(100), Output: n(10)},
+			want:  map[string]any{"input": 100, "cached": nil, "write": nil, "output": 10, "reasoning": nil},
+		},
+		{
+			name:  "all missing keeps all nulls",
+			usage: executor.Usage{},
+			want:  map[string]any{"input": nil, "cached": nil, "write": nil, "output": nil, "reasoning": nil},
+		},
+		{
+			name:  "all reported keeps values",
+			usage: executor.Usage{Input: n(100), Cached: n(20), CacheWrite: n(5), Output: n(10), Reasoning: n(3)},
+			want:  map[string]any{"input": 100, "cached": 20, "write": 5, "output": 10, "reasoning": 3},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := initExternalUsageMap(tc.usage)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %#v, want %#v", got, tc.want)
+			}
+		})
 	}
 }
