@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "setup/interrupted_init_writes_nothing_acceptance_test.go": "features/steps/interrupted-init-writes-nothing__driver/interrupt_test.go.txt"
+  }
+}

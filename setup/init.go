@@ -3,6 +3,7 @@ package setup
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -350,15 +351,39 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 	if err := initEnsureExclude(repo, initIgnore); err != nil {
 		return err
 	}
+	runID := make([]byte, 4)
+	if _, err := rand.Read(runID); err != nil {
+		return err
+	}
+	run := hex.EncodeToString(runID)
+	var created []string
+	for _, dir := range []string{".kogen", ".kogen/local", ".kogen/local/records"} {
+		p := filepath.Join(root, filepath.FromSlash(dir))
+		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+			created = append(created, p)
+		}
+	}
 	rec, _ := record.Open(root, record.Options{
 		Command:      "init",
 		Root:         root,
+		Run:          run,
 		KogenVersion: in.KogenVersion,
 		HEAD:         head,
 		Lineup:       map[string]record.LineupEntry{"init": initLineupEntry(route)},
 	})
 	stage := "detect"
 	defer func() {
+		var interrupted *sys.Interrupted
+		if errors.As(retErr, &interrupted) {
+			_ = rec.Close(record.Outcome{Outcome: "failed", ErrorClass: initErrorClass(retErr), FailedStage: stage})
+			recDir := filepath.Join(root, ".kogen", "local", "records")
+			_ = os.Remove(filepath.Join(recDir, run+".ndjson"))
+			_ = os.RemoveAll(filepath.Join(recDir, run))
+			for i := len(created) - 1; i >= 0; i-- {
+				_ = os.Remove(created[i])
+			}
+			return
+		}
 		if retErr == nil {
 			_ = rec.Close(record.Outcome{Outcome: "ok"})
 			return

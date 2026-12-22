@@ -1,0 +1,274 @@
+package setup
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/KogenAI/kogen-coordinator/project"
+	"github.com/KogenAI/kogen-loop/provider"
+	"github.com/KogenAI/kogen-loop/sys"
+)
+
+type acceptInterruptRecord struct {
+	Name  string           `json:"name"`
+	Lines []map[string]any `json:"lines"`
+}
+
+type acceptInterruptRun struct {
+	Signal        string                  `json:"signal"`
+	Exit          int                     `json:"exit"`
+	IsInterrupted bool                    `json:"is_interrupted"`
+	Err           string                  `json:"err"`
+	KogenExists   bool                    `json:"kogen_exists"`
+	HeadBefore    string                  `json:"head_before"`
+	HeadAfter     string                  `json:"head_after"`
+	GitStatus     string                  `json:"git_status"`
+	Records       []acceptInterruptRecord `json:"records"`
+}
+
+type acceptExistingResult struct {
+	ModelsExit           int                     `json:"models_exit"`
+	ModelsInterrupted    bool                    `json:"models_interrupted"`
+	ModelsUnchanged      bool                    `json:"models_unchanged"`
+	ModelsLocalExists    bool                    `json:"models_local_exists"`
+	ModelsRecords        []acceptInterruptRecord `json:"models_records"`
+	PriorExit            int                     `json:"prior_exit"`
+	PriorInterrupted     bool                    `json:"prior_interrupted"`
+	PriorModelsUnchanged bool                    `json:"prior_models_unchanged"`
+	PriorFileUnchanged   bool                    `json:"prior_file_unchanged"`
+	PriorRecordNames     []string                `json:"prior_record_names"`
+	ProjectUnchanged     bool                    `json:"project_unchanged"`
+	ProjectRecords       []acceptInterruptRecord `json:"project_records"`
+}
+
+type acceptRefusedResult struct {
+	Exit      int                     `json:"exit"`
+	Err       string                  `json:"err"`
+	GitStatus string                  `json:"git_status"`
+	Records   []acceptInterruptRecord `json:"records"`
+}
+
+func acceptInterruptReadRecords(t *testing.T, repo string) []acceptInterruptRecord {
+	t.Helper()
+	dir := filepath.Join(repo, ".kogen", "local", "records")
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".ndjson") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	out := make([]acceptInterruptRecord, 0, len(names))
+	for _, name := range names {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			if line == "" {
+				continue
+			}
+			var m map[string]any
+			if err := json.Unmarshal([]byte(line), &m); err != nil {
+				t.Fatalf("invalid ndjson line %q: %v", line, err)
+			}
+			lines = append(lines, m)
+		}
+		out = append(out, acceptInterruptRecord{Name: name, Lines: lines})
+	}
+	return out
+}
+
+func acceptInterruptEnv(env []string, url string) []string {
+	out := make([]string, 0, len(env)+1)
+	replaced := false
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "KOGEN_PROVIDER_URL=") {
+			out = append(out, "KOGEN_PROVIDER_URL="+url)
+			replaced = true
+			continue
+		}
+		out = append(out, kv)
+	}
+	if !replaced {
+		out = append(out, "KOGEN_PROVIDER_URL="+url)
+	}
+	return out
+}
+
+func acceptRunInterruptedInFlight(t *testing.T, f *initFx, signal string) (int, error) {
+	t.Helper()
+	asked := make(chan struct{})
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-asked:
+		default:
+			close(asked)
+		}
+		select {
+		case <-r.Context().Done():
+		case <-done:
+		}
+	}))
+	defer func() {
+		close(done)
+		srv.CloseClientConnections()
+		srv.Close()
+	}()
+
+	s := sys.NewWith(acceptInterruptEnv(f.env, srv.URL), f.repo)
+	s.Stdout, s.Stderr = f.out, f.err
+	go func() {
+		<-asked
+		s.Interrupt(signal)
+	}()
+	return Init(s.Context(), s, InitInput{
+		Client: provider.NewClient("dev+12345678"),
+		Tools:  f.tools,
+		Home:   f.home,
+	})
+}
+
+func acceptEmitInterrupt(t *testing.T, v any) {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("INTERRUPT-RESULT %s\n", b)
+}
+
+func TestAcceptInterruptDuringRequest(t *testing.T) {
+	signal := os.Getenv("ACCEPT_INTERRUPT_SIGNAL")
+	if signal == "" {
+		signal = "SIGTERM"
+	}
+	f := initNewFx(t, true)
+	f.write("README.md", "fixture\n")
+	f.commitAll("first")
+	headBefore := f.head()
+
+	exit, err := acceptRunInterruptedInFlight(t, f, signal)
+	var in *sys.Interrupted
+	errStr := ""
+	if err != nil {
+		errStr = err.Error()
+	}
+	acceptEmitInterrupt(t, acceptInterruptRun{
+		Signal:        signal,
+		Exit:          exit,
+		IsInterrupted: errors.As(err, &in),
+		Err:           errStr,
+		KogenExists:   f.exists(".kogen"),
+		HeadBefore:    headBefore,
+		HeadAfter:     f.head(),
+		GitStatus:     f.git("status", "--porcelain", "--untracked-files=all"),
+		Records:       acceptInterruptReadRecords(t, f.repo),
+	})
+}
+
+func TestAcceptInterruptPreservesExisting(t *testing.T) {
+	var res acceptExistingResult
+
+	// Case 1: pre-existing .kogen/models.yaml committed at HEAD, interrupted during model request.
+	f1 := initNewFx(t, true)
+	modelsContent := project.ModelsTemplate()
+	f1.write("README.md", "fixture\n")
+	f1.write(project.ModelsPath, modelsContent)
+	f1.commitAll("first")
+	exit1, err1 := acceptRunInterruptedInFlight(t, f1, "SIGTERM")
+	var in1 *sys.Interrupted
+	res.ModelsExit = exit1
+	res.ModelsInterrupted = errors.As(err1, &in1)
+	if f1.exists(project.ModelsPath) && f1.read(project.ModelsPath) == modelsContent {
+		res.ModelsUnchanged = true
+	}
+	res.ModelsLocalExists = f1.exists(".kogen/local")
+	res.ModelsRecords = acceptInterruptReadRecords(t, f1.repo)
+
+	// Case 2: pre-existing .kogen/models.yaml and prior record file under .kogen/local/records/.
+	f2 := initNewFx(t, true)
+	priorContent := "{\"event\":\"run_start\"}\n"
+	f2.write("README.md", "fixture\n")
+	f2.write(project.ModelsPath, modelsContent)
+	f2.commitAll("first")
+	f2.write(".kogen/local/records/prior.ndjson", priorContent)
+	exit2, err2 := acceptRunInterruptedInFlight(t, f2, "SIGTERM")
+	var in2 *sys.Interrupted
+	res.PriorExit = exit2
+	res.PriorInterrupted = errors.As(err2, &in2)
+	if f2.exists(project.ModelsPath) && f2.read(project.ModelsPath) == modelsContent {
+		res.PriorModelsUnchanged = true
+	}
+	if f2.exists(".kogen/local/records/prior.ndjson") && f2.read(".kogen/local/records/prior.ndjson") == priorContent {
+		res.PriorFileUnchanged = true
+	}
+	if entries, err := os.ReadDir(filepath.Join(f2.repo, ".kogen", "local", "records")); err == nil {
+		for _, e := range entries {
+			res.PriorRecordNames = append(res.PriorRecordNames, e.Name())
+		}
+		sort.Strings(res.PriorRecordNames)
+	}
+
+	// Case 3: pre-existing .kogen/project.yaml committed at HEAD.
+	f3 := initNewFx(t, true)
+	projectContent := project.Template()
+	f3.write("README.md", "fixture\n")
+	f3.write(project.ConfigPath, projectContent)
+	f3.commitAll("first")
+	s3 := sys.NewWith(f3.env, f3.repo)
+	s3.Stdout, s3.Stderr = f3.out, f3.err
+	s3.Interrupt("SIGTERM")
+	_, _ = Init(context.Background(), s3, InitInput{
+		Client: provider.NewClient("dev+12345678"),
+		Tools:  f3.tools,
+		Home:   f3.home,
+	})
+	if f3.exists(project.ConfigPath) && f3.read(project.ConfigPath) == projectContent {
+		res.ProjectUnchanged = true
+	}
+	res.ProjectRecords = acceptInterruptReadRecords(t, f3.repo)
+
+	acceptEmitInterrupt(t, res)
+}
+
+func TestAcceptInterruptRefusedCheckKeepsRecord(t *testing.T) {
+	bad := initSubmit(map[string]any{
+		"setup":   []any{},
+		"fix":     []any{},
+		"protect": []any{},
+		"checks":  []any{map[string]any{"name": "t", "run": `echo "$UNSET_ONE"`}},
+	})
+	f := initNewFx(t, true, bad, bad)
+	f.write("README.md", "fixture\n")
+	f.commitAll("first")
+	exit, _, _, err := f.run("")
+	errStr := ""
+	if err != nil {
+		errStr = err.Error()
+	}
+	acceptEmitInterrupt(t, acceptRefusedResult{
+		Exit:      exit,
+		Err:       errStr,
+		GitStatus: f.git("status", "--porcelain", "--untracked-files=all"),
+		Records:   acceptInterruptReadRecords(t, f.repo),
+	})
+}

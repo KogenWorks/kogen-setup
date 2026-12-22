@@ -1,0 +1,51 @@
+{
+  "correct": {
+    "files": {
+      "setup/init.go": {
+        "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -350,24 +350,55 @@\n \tif err := initEnsureExclude(repo, initIgnore); err != nil {\n \t\treturn err\n \t}\n+\tkogenDir := filepath.Join(root, \".kogen\")\n+\tlocalDir := filepath.Join(kogenDir, \"local\")\n+\trecordsDir := filepath.Join(localDir, \"records\")\n+\t_, kogenErr := os.Lstat(kogenDir)\n+\t_, localErr := os.Lstat(localDir)\n+\t_, recordsErr := os.Lstat(recordsDir)\n+\tpriorRecords := map[string]bool{}\n+\tif entries, err := os.ReadDir(recordsDir); err == nil {\n+\t\tfor _, e := range entries {\n+\t\t\tpriorRecords[e.Name()] = true\n+\t\t}\n+\t}\n \trec, _ := record.Open(root, record.Options{\n \t\tCommand:      \"init\",\n \t\tRoot:         root,\n \t\tKogenVersion: in.KogenVersion,\n \t\tHEAD:         head,\n \t\tLineup:       map[string]record.LineupEntry{\"init\": initLineupEntry(route)},\n \t})\n \tstage := \"detect\"\n \tdefer func() {\n \t\tif retErr == nil {\n \t\t\t_ = rec.Close(record.Outcome{Outcome: \"ok\"})\n \t\t\treturn\n \t\t}\n \t\t_ = rec.Close(record.Outcome{\n \t\t\tOutcome:     \"failed\",\n \t\t\tErrorClass:  initErrorClass(retErr),\n \t\t\tFailedStage: stage,\n \t\t\tFirstError:  initOneLine(retErr.Error()),\n \t\t})\n+\t\tvar interrupted *sys.Interrupted\n+\t\tif errors.As(retErr, &interrupted) {\n+\t\t\tif entries, err := os.ReadDir(recordsDir); err == nil {\n+\t\t\t\tfor _, e := range entries {\n+\t\t\t\t\tif !priorRecords[e.Name()] {\n+\t\t\t\t\t\t_ = os.RemoveAll(filepath.Join(recordsDir, e.Name()))\n+\t\t\t\t\t}\n+\t\t\t\t}\n+\t\t\t}\n+\t\t\tif os.IsNotExist(recordsErr) {\n+\t\t\t\t_ = os.Remove(recordsDir)\n+\t\t\t}\n+\t\t\tif os.IsNotExist(localErr) {\n+\t\t\t\t_ = os.Remove(localDir)\n+\t\t\t}\n+\t\t\tif os.IsNotExist(kogenErr) {\n+\t\t\t\t_ = os.Remove(kogenDir)\n+\t\t\t}\n+\t\t}\n \t}()\n \tif waited {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "keeps record on interrupt",
+      "scenario": "Init interrupted with SIGTERM during the model request leaves no .kogen directory",
+      "step": "Then interrupted-init-writes-nothing: init ends interrupted with exit 143, .kogen does not exist, HEAD is unchanged, and git status --porcelain is empty",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -383,5 +383,5 @@\n \t\t})\n \t\tvar interrupted *sys.Interrupted\n-\t\tif errors.As(retErr, &interrupted) {\n+\t\tif false && errors.As(retErr, &interrupted) {\n \t\t\tif entries, err := os.ReadDir(recordsDir); err == nil {\n \t\t\t\tfor _, e := range entries {\n"
+        }
+      }
+    },
+    {
+      "name": "only cleans up on SIGTERM",
+      "scenario": "Init interrupted with SIGINT or SIGHUP during the model request leaves no .kogen directory",
+      "step": "Then interrupted-init-writes-nothing: both runs end interrupted with exits 130 and 129, .kogen does not exist, HEAD is unchanged, and git status --porcelain is empty",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -383,5 +383,5 @@\n \t\t})\n \t\tvar interrupted *sys.Interrupted\n-\t\tif errors.As(retErr, &interrupted) {\n+\t\tif errors.As(retErr, &interrupted) && interrupted.ExitCode() == 143 {\n \t\t\tif entries, err := os.ReadDir(recordsDir); err == nil {\n \t\t\t\tfor _, e := range entries {\n"
+        }
+      }
+    },
+    {
+      "name": "removes entire .kogen directory on interrupt",
+      "scenario": "Interrupted init preserves pre-existing .kogen files and leaves no record of its own",
+      "step": "Then interrupted-init-writes-nothing: pre-existing .kogen files stay unchanged and no record file or folder created by this init remains",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -383,5 +383,6 @@\n \t\t})\n \t\tvar interrupted *sys.Interrupted\n \t\tif errors.As(retErr, &interrupted) {\n+\t\t\t_ = os.RemoveAll(kogenDir)\n \t\t\tif entries, err := os.ReadDir(recordsDir); err == nil {\n \t\t\t\tfor _, e := range entries {\n"
+        }
+      }
+    },
+    {
+      "name": "removes record on refused check failure too",
+      "scenario": "Init stopped by a refused check still keeps its failed run record",
+      "step": "Then interrupted-init-writes-nothing: init ends with exit 4 and leaves one run record with outcome \"failed\"",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -383,5 +383,5 @@\n \t\t})\n \t\tvar interrupted *sys.Interrupted\n-\t\tif errors.As(retErr, &interrupted) {\n+\t\tif errors.As(retErr, &interrupted) || retErr != nil {\n \t\t\tif entries, err := os.ReadDir(recordsDir); err == nil {\n \t\t\t\tfor _, e := range entries {\n"
+        }
+      }
+    }
+  ]
+}
