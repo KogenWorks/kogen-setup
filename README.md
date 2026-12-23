@@ -2,14 +2,14 @@
 
 Kogen's setup: `kogen init` configures an existing project for Kogen. It detects the project's commands and its maintained spec assets in the committed tree: prose, Gherkin features with their bindings, Quint models and the native replay command the project declares under any name it chose (a package.json script or a Makefile target running a replay driver beside the model). It asks the shaping model once, keeps the commands that pass on a copy of the committed tree — the Quint typecheck of each model and the replay command like every other check — keeps an established bindings directory as the acceptance steps directory, adds the Cucumber bridge when the project has no acceptance runner, and commits `.kogen/project.yaml` and the team lineup in `.kogen/models.yaml` together. It prints what it found and what it could not qualify: a missing replay command and an unavailable Quint tool are reported separately, and failed checks are left out. An already initialized repository is reported on without a model request or a write. Init does not scaffold applications or a spec directory. The standalone `generate` subcommand can scaffold an application before Init.
 
-It is a component of [Kogen](https://github.com/KogenAI/kogen), which pins an exact version of it and assembles the `kogen` program.
+It is a component of [Kogen](https://github.com/KogenWorks/kogen), which pins an exact version of it and assembles the `kogen` program.
 
 ## Public checkout
 
 Install Go 1.27.2 (as required by `go.mod`), then clone and enter the repository:
 
 ```sh
-git clone https://github.com/KogenAI/kogen-setup
+git clone https://github.com/KogenWorks/kogen-setup
 cd kogen-setup
 ```
 
