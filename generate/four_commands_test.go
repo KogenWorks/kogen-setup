@@ -83,8 +83,20 @@ fi
 					}
 					return nil
 				})
-				if err != nil || strings.Join(files, "\n") != "my_app\nmy_app/Cargo.toml\nmy_app/src\nmy_app/src/main.rs" {
-					t.Fatalf("got files %v %v, want cargo files only", files, err)
+				wantFiles := strings.Join([]string{
+					"my_app",
+					"my_app/Cargo.toml",
+					"my_app/spec",
+					"my_app/spec/README.md",
+					"my_app/spec/app.feature",
+					"my_app/spec/check.sh",
+					"my_app/src",
+					"my_app/src/main.rs",
+					"my_app/tests",
+					"my_app/tests/spec.rs",
+				}, "\n")
+				if err != nil || strings.Join(files, "\n") != wantFiles {
+					t.Fatalf("got files %v %v, want %q", files, err, wantFiles)
 				}
 			}
 		})

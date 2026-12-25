@@ -21,8 +21,14 @@ Feature: Generate runs the four command strings that stack.menu publishes
       """
       my_app
       my_app/Cargo.toml
+      my_app/spec
+      my_app/spec/README.md
+      my_app/spec/app.feature
+      my_app/spec/check.sh
       my_app/src
       my_app/src/main.rs
+      my_app/tests
+      my_app/tests/spec.rs
       """
 
   Scenario: An unsupported placeholder in a four-command entry is rejected before anything is written

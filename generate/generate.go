@@ -382,6 +382,9 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		if err = writeCaptureScripts(stack, app, root); err != nil {
 			return 1, "", err
 		}
+		if err = writeSpec(stack, app, root); err != nil {
+			return 1, "", err
+		}
 		return 0, root, nil
 	}
 	cwd := dir
@@ -403,6 +406,9 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		return 1, "", err
 	}
 	if err = writeCaptureScripts(stack, app, root); err != nil {
+		return 1, "", err
+	}
+	if err = writeSpec(stack, app, root); err != nil {
 		return 1, "", err
 	}
 	if stack != "elixir-phoenix-liveview" {
