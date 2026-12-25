@@ -1,0 +1,13 @@
+{
+  "deferred": "The living specification adds 9 files under spec/ totaling over 65536 bytes (exceeding the 8-file and 65536-byte overlay limits) and both acceptance scenarios assert the protected replacements in protected-changes.json (.kogen/project.yaml and features/steps/setup-make-check-entry__make-check.js), so the Build writes the implementation.",
+  "unproven": [
+    {
+      "scenario": "Living spec runs all 21 scenarios offline and is wired into .kogen/project.yaml",
+      "needs": ".kogen/project.yaml"
+    },
+    {
+      "scenario": "Earlier Intent setup-make-check-entry records the updated project configuration hash",
+      "needs": "features/steps/setup-make-check-entry__make-check.js"
+    }
+  ]
+}
