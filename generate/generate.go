@@ -3,7 +3,7 @@ package generate
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +33,34 @@ var iosCaptureReadme string
 //go:embed templates/capture/web-README.md
 var webCaptureReadme string
 
+//go:embed templates/screen
+var screenTemplates embed.FS
+
+func writeScreenSentences(app, root string) error {
+	for _, file := range [][2]string{
+		{"steps.js", "features/screen/steps.js"},
+		{"driver.js", "features/screen/driver.js"},
+		{"driver/Host.swift", "features/screen/driver/Host.swift"},
+		{"driver/project.yml", "features/screen/driver/project.yml"},
+		{"driver/ScreenDriverUITests.swift", "features/screen/driver/ScreenDriverUITests.swift"},
+		{"load.js", "features/steps/screen.js"},
+		{"README.md", "features/screen/README.md"},
+	} {
+		data, err := screenTemplates.ReadFile("templates/screen/" + file[0])
+		if err != nil {
+			return err
+		}
+		name := filepath.Join(root, filepath.FromSlash(file[1]))
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(name, []byte(strings.ReplaceAll(string(data), "{{app}}", app)), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func writeCaptureScripts(stack, app, root string) error {
 	var script, readme string
 	switch stack {
@@ -58,7 +86,13 @@ func writeCaptureScripts(stack, app, root string) error {
 	if err := os.WriteFile(filepath.Join(dir, "capture-screen"), []byte(script), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "README.md"), []byte(readme), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(readme), 0o644); err != nil {
+		return err
+	}
+	if stack != "swift-swiftui-ios" {
+		return nil
+	}
+	return writeScreenSentences(app, root)
 }
 
 var placeholder = regexp.MustCompile(`{{.*?}}`)

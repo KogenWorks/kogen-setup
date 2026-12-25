@@ -123,6 +123,15 @@ Generation does not run Init or replace its individual checks: `make check` is
 an additional aggregate check Init may register. Other standalone invocations
 are unchanged; pass a checkout literally named `generate` as `./generate`.
 
+For `swift-swiftui-ios`, generation also writes shared screen sentences for Cucumber
+feature files, which measure where elements are on the running app's screen:
+`features/screen/steps.js`, `features/screen/driver.js`,
+`features/screen/driver/Host.swift`, `features/screen/driver/project.yml`,
+`features/screen/driver/ScreenDriverUITests.swift`, `features/steps/screen.js`
+and `features/screen/README.md`, which names the sentences
+and their limits. Running them needs a Mac with Xcode, XcodeGen and an iOS simulator,
+and an app whose `project.yml` defines a scheme named like the app.
+
 ## Adopting Kogen
 
 Sign in with a supported route using `kogen provider login`, then run `kogen init`. If multiple routes are available, choose one for discovery and the initial roles. Review the selected setup, fixers, checks, acceptance runner and anything left out in `.kogen/project.yaml`; review the team lineup in `.kogen/models.yaml`, correct project-specific omissions and commit the configuration changes.

@@ -614,6 +614,65 @@ func TestCaptureScriptsGenerated(t *testing.T) {
 			if exit != 0 || err != nil {
 				t.Fatalf("Generate: got exit=%d err=%v; want 0 nil", exit, err)
 			}
+			driver, err := os.ReadFile(filepath.Join(appDir, "features", "screen", "driver.js"))
+			if tc.wantIOS {
+				if err != nil || !strings.Contains(string(driver), "const APP = 'probe';") {
+					t.Fatalf("screen driver: err=%v; want the app name in it", err)
+				}
+				screenFiles := []string{
+					"features/steps/screen.js",
+					"features/screen/steps.js",
+					"features/screen/driver.js",
+					"features/screen/README.md",
+					"features/screen/driver/project.yml",
+					"features/screen/driver/Host.swift",
+					"features/screen/driver/ScreenDriverUITests.swift",
+				}
+				for _, name := range screenFiles {
+					if _, err := os.Stat(filepath.Join(appDir, filepath.FromSlash(name))); err != nil {
+						t.Errorf("screen file: %v", err)
+					}
+				}
+				repoReadme, err := os.ReadFile(filepath.Join("..", "README.md"))
+				if err != nil {
+					t.Fatalf("repo README: %v", err)
+				}
+				for _, name := range screenFiles {
+					if !strings.Contains(string(repoReadme), name) {
+						t.Errorf("repo README missing %s", name)
+					}
+				}
+				screenReadme, err := os.ReadFile(filepath.Join(appDir, "features", "screen", "README.md"))
+				if err != nil {
+					t.Fatalf("screen README: %v", err)
+				}
+				if strings.Contains(string(screenReadme), "not on the screen fails") {
+					t.Errorf("screen README still claims identifiers not on the screen fail")
+				}
+				for _, want := range []string{"same left edge", "duplicated", "zero-sized", "zero-opacity", "vertical overlap", "Label"} {
+					if !strings.Contains(string(screenReadme), want) {
+						t.Errorf("screen README missing %q", want)
+					}
+				}
+				projectYML, err := os.ReadFile(filepath.Join(appDir, "features", "screen", "driver", "project.yml"))
+				if err != nil {
+					t.Fatalf("driver project.yml: %v", err)
+				}
+				if strings.Contains(string(projectYML), `iOS: "26.0"`) || !strings.Contains(string(projectYML), `iOS: "17.0"`) {
+					t.Errorf("driver project.yml deployment target: got %q; want iOS 17.0", string(projectYML))
+				}
+				uiTests, err := os.ReadFile(filepath.Join(appDir, "features", "screen", "driver", "ScreenDriverUITests.swift"))
+				if err != nil {
+					t.Fatalf("ScreenDriverUITests.swift: %v", err)
+				}
+				for _, want := range []string{"super.record(issue)", "isFinite", "app.terminate()"} {
+					if !strings.Contains(string(uiTests), want) {
+						t.Errorf("ScreenDriverUITests.swift missing %q", want)
+					}
+				}
+			} else if _, err := os.Stat(filepath.Join(appDir, "features")); !os.IsNotExist(err) {
+				t.Fatalf("features dir: got err=%v; want not exist", err)
+			}
 			scriptsDir := filepath.Join(appDir, "scripts")
 			if !tc.want {
 				if _, err := os.Stat(scriptsDir); !os.IsNotExist(err) {
