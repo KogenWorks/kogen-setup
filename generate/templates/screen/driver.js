@@ -186,7 +186,7 @@ function serve(request, response) {
         current.resolve({ error: `Invalid JSON from runner: ${error.message}` });
         return;
       }
-      if (!parsed || typeof parsed !== 'object') {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (!parsed.error && !Array.isArray(parsed.elements))) {
         current.resolve({ error: 'Invalid reply from runner' });
         return;
       }
@@ -233,6 +233,7 @@ function prepare() {
       buildRunner(destination),
       simctl('bootstatus', udid, '-b'),
     ]).catch((error) => {
+      stopping = true;
       killAll();
       throw error;
     });

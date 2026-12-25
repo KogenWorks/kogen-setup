@@ -619,6 +619,15 @@ func TestCaptureScriptsGenerated(t *testing.T) {
 				if err != nil || !strings.Contains(string(driver), "const APP = 'probe';") {
 					t.Fatalf("screen driver: err=%v; want the app name in it", err)
 				}
+				for _, want := range []string{
+					"Array.isArray(parsed)",
+					"(!parsed.error && !Array.isArray(parsed.elements))",
+					".catch((error) => {\n      stopping = true;\n      killAll();",
+				} {
+					if !strings.Contains(string(driver), want) {
+						t.Errorf("screen driver missing %q", want)
+					}
+				}
 				screenFiles := []string{
 					"features/steps/screen.js",
 					"features/screen/steps.js",
@@ -649,7 +658,7 @@ func TestCaptureScriptsGenerated(t *testing.T) {
 				if strings.Contains(string(screenReadme), "not on the screen fails") {
 					t.Errorf("screen README still claims identifiers not on the screen fail")
 				}
-				for _, want := range []string{"same left edge", "duplicated", "zero-sized", "zero-opacity", "vertical overlap", "Label"} {
+				for _, want := range []string{`Exact numbers and "same left edge"`, "empty or duplicated", "zero-sized", "zero-opacity", "vertical overlap", "Label"} {
 					if !strings.Contains(string(screenReadme), want) {
 						t.Errorf("screen README missing %q", want)
 					}
@@ -665,7 +674,7 @@ func TestCaptureScriptsGenerated(t *testing.T) {
 				if err != nil {
 					t.Fatalf("ScreenDriverUITests.swift: %v", err)
 				}
-				for _, want := range []string{"super.record(issue)", "isFinite", "app.terminate()"} {
+				for _, want := range []string{"super.record(issue)", "isFinite", "defer {\n            if launched {\n                app.terminate()", "?.host != nil"} {
 					if !strings.Contains(string(uiTests), want) {
 						t.Errorf("ScreenDriverUITests.swift missing %q", want)
 					}
