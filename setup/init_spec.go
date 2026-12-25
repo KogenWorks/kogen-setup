@@ -27,6 +27,7 @@ type initSpec struct {
 	bindings string   // the steps directory beside the features, "" when there is none
 	models   []string // Quint models
 	replay   []string // the declared replay commands, exactly as the project declared them
+	check    string
 }
 
 // initSpecDriverExts are the file endings of a replay driver tracked beside a Quint model.
@@ -40,6 +41,7 @@ var initMakeTargetRE = regexp.MustCompile(`^([A-Za-z0-9_./-]+):(?:[^=]|$)`)
 func initDiscoverSpec(repo *git.Repo, head string, tracked []string, manifests map[string]string) initSpec {
 	var sp initSpec
 	dirs := map[string]bool{}
+	hasCheck := slices.Contains(tracked, "spec/check.sh")
 	for _, p := range tracked {
 		switch path.Ext(p) {
 		case ".qnt":
@@ -50,7 +52,10 @@ func initDiscoverSpec(repo *git.Repo, head string, tracked []string, manifests m
 			dirs[path.Dir(p)] = true
 		}
 	}
-	if len(sp.models) == 0 && len(sp.features) == 0 {
+	if hasCheck {
+		dirs["spec"] = true
+	}
+	if len(sp.models) == 0 && len(sp.features) == 0 && !hasCheck {
 		return sp
 	}
 	for _, p := range tracked {
@@ -95,29 +100,56 @@ func initDiscoverSpec(repo *git.Repo, head string, tracked []string, manifests m
 			}
 		}
 	}
-	if len(drivers) == 0 {
-		return sp
-	}
-	var pkg struct {
-		Scripts map[string]string `json:"scripts"`
-	}
-	if json.Unmarshal([]byte(manifests["package.json"]), &pkg) == nil {
-		names := make([]string, 0, len(pkg.Scripts))
-		for name := range pkg.Scripts {
-			names = append(names, name)
+	checkInReplay := false
+	declaredCheck := ""
+	declaredSpec := false
+	setDeclaredCheck := func(name, run string) {
+		if declaredCheck == "" || (!declaredSpec && name == "spec") {
+			declaredCheck = run
+			declaredSpec = name == "spec"
 		}
-		sort.Strings(names)
-		for _, name := range names {
-			if initRunsDriver(pkg.Scripts[name], drivers) {
-				sp.replay = append(sp.replay, "npm run "+name)
+	}
+	if len(drivers) > 0 || hasCheck {
+		var pkg struct {
+			Scripts map[string]string `json:"scripts"`
+		}
+		if json.Unmarshal([]byte(manifests["package.json"]), &pkg) == nil {
+			names := make([]string, 0, len(pkg.Scripts))
+			for name := range pkg.Scripts {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				runsCheck := hasCheck && initRunsDriver(pkg.Scripts[name], []string{"spec/check.sh"})
+				if len(drivers) > 0 && initRunsDriver(pkg.Scripts[name], drivers) {
+					sp.replay = append(sp.replay, "npm run "+name)
+					if runsCheck {
+						checkInReplay = true
+					}
+				} else if runsCheck {
+					setDeclaredCheck(name, "npm run "+name)
+				}
+			}
+		}
+		if text, ok := repo.Show(head, "Makefile"); ok {
+			for _, t := range initMakeTargets(text) {
+				runsCheck := hasCheck && initRunsDriver(t.recipe, []string{"spec/check.sh"})
+				if len(drivers) > 0 && initRunsDriver(t.recipe, drivers) {
+					sp.replay = append(sp.replay, "make "+t.name)
+					if runsCheck {
+						checkInReplay = true
+					}
+				} else if runsCheck {
+					setDeclaredCheck(t.name, "make "+t.name)
+				}
 			}
 		}
 	}
-	if text, ok := repo.Show(head, "Makefile"); ok {
-		for _, t := range initMakeTargets(text) {
-			if initRunsDriver(t.recipe, drivers) {
-				sp.replay = append(sp.replay, "make "+t.name)
-			}
+	if hasCheck && !checkInReplay {
+		if declaredCheck != "" {
+			sp.check = declaredCheck
+		} else {
+			sp.check = initSpecCheckCommand(repo, head)
 		}
 	}
 	return sp
@@ -328,13 +360,62 @@ func initQuintAvailable(tools verify.Tools) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
+// initSpecCheckCommand is how the committed spec/check.sh is run when no project wrapper runs
+// it: by sh when it is a POSIX sh or shebang-less script, directly when it is another
+// executable script, and not at all otherwise.
+func initSpecCheckCommand(repo *git.Repo, head string) string {
+	text, ok := repo.Show(head, "spec/check.sh")
+	if !ok {
+		return ""
+	}
+	first, _, _ := strings.Cut(text, "\n")
+	first = strings.TrimSpace(first)
+	if !strings.HasPrefix(first, "#!") || initPosixShShebang(first) {
+		return "sh spec/check.sh"
+	}
+	entries, err := repo.TreeEntries(head)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if e.Path == "spec/check.sh" && e.Mode == "100755" {
+			return "./spec/check.sh"
+		}
+	}
+	return ""
+}
+
+func initPosixShShebang(line string) bool {
+	fields := strings.Fields(strings.TrimPrefix(line, "#!"))
+	if len(fields) == 0 {
+		return false
+	}
+	cmd := path.Base(fields[0])
+	if cmd == "sh" {
+		return true
+	}
+	if cmd != "env" {
+		return false
+	}
+	for _, arg := range fields[1:] {
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		return path.Base(arg) == "sh"
+	}
+	return false
+}
+
 // checks are the candidate checks the discovered assets imply: Kogen's own Quint typecheck of
-// each model, only when the Quint tool is available, and each declared replay command as its
-// exact text. taken are the checks already detected, whose names are not reused.
+// each model, only when the Quint tool is available, the spec check, and each declared replay
+// command as its exact text. taken are the checks already detected, whose names and commands
+// are not reused.
 func (sp initSpec) checks(quintAvailable bool, taken []project.Check) []project.Check {
 	used := map[string]bool{}
+	takenRuns := map[string]bool{}
 	for _, c := range taken {
 		used[c.Name] = true
+		takenRuns[initCommandKey(c.Run)] = true
 	}
 	var checks []project.Check
 	if quintAvailable {
@@ -344,6 +425,9 @@ func (sp initSpec) checks(quintAvailable bool, taken []project.Check) []project.
 				Run:  `"$KOGEN_NODE" "$KOGEN_QUINT" typecheck ` + initShellQuote(m),
 			})
 		}
+	}
+	if sp.check != "" && !takenRuns[initCommandKey(sp.check)] {
+		checks = append(checks, project.Check{Name: initSpecName("spec", used), Run: sp.check})
 	}
 	for _, run := range sp.replay {
 		checks = append(checks, project.Check{Name: initSpecName(initSpecReplayName(run), used), Run: run})

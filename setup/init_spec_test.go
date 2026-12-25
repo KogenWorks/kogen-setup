@@ -380,3 +380,276 @@ func TestInitEstablishedReportsSpecInventoryAndUnavailableChecks(t *testing.T) {
 		t.Fatal("established init changed repository or requested a model")
 	}
 }
+
+func TestInitSpecDiscoveryFindsSpecCheckWithoutQuint(t *testing.T) {
+	parallel(t)
+	f := initNewFx(t, true, initNothing())
+	f.write("spec/README.md", "# Specification\n")
+	f.write("spec/app.feature", "Feature: Home\n  Scenario: Responds\n")
+	f.write("spec/check.sh", "#!/bin/sh\necho '1 passed'\n")
+	f.commitAll("spec")
+	repo, err := git.Open(f.repo, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := repo.Head()
+	tracked, manifests, err := initTrackedManifests(repo, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := initDiscoverSpec(repo, head, tracked, manifests)
+	want := initSpec{
+		prose:    []string{"spec/README.md"},
+		features: []string{"spec/app.feature"},
+		check:    "sh spec/check.sh",
+	}
+	if !reflect.DeepEqual(sp, want) {
+		t.Fatalf("discovery = %+v, want %+v", sp, want)
+	}
+	wantChecks := []project.Check{{Name: "spec", Run: "sh spec/check.sh"}}
+	if got := sp.checks(false, nil); !reflect.DeepEqual(got, wantChecks) {
+		t.Fatalf("checks = %+v, want %+v", got, wantChecks)
+	}
+}
+
+func TestInitSpecCheckConfiguredInProjectYAML(t *testing.T) {
+	parallel(t)
+	t.Run("passing spec check is configured", func(t *testing.T) {
+		f := initNewFx(t, true, initNothing())
+		f.write("spec/README.md", "# Specification\n")
+		f.write("spec/app.feature", "Feature: Home\n  Scenario: Responds\n")
+		f.write("spec/check.sh", "#!/bin/sh\necho '1 passed'\n")
+		f.commitAll("spec")
+		out, _ := f.mustRun()
+		if !strings.Contains(out, "Checks: spec\n") {
+			t.Fatalf("stdout lacks Checks: spec:\n%s", out)
+		}
+		if !strings.Contains(out, "Spec: spec/README.md, spec/app.feature\n") {
+			t.Fatalf("stdout lacks Spec line:\n%s", out)
+		}
+		want := []project.Check{{Name: "spec", Run: "sh spec/check.sh"}}
+		if got := f.config().Checks; !reflect.DeepEqual(got, want) {
+			t.Fatalf("configured checks = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("failing spec check is left out", func(t *testing.T) {
+		f := initNewFx(t, true, initNothing())
+		f.write("spec/README.md", "# Specification\n")
+		f.write("spec/app.feature", "Feature: Home\n  Scenario: Responds\n")
+		f.write("spec/check.sh", "#!/bin/sh\necho 'failed' >&2\nexit 1\n")
+		f.commitAll("spec")
+		out, _ := f.mustRun()
+		if !strings.Contains(out, "Left out: spec (sh spec/check.sh) failed with status 1") {
+			t.Fatalf("stdout lacks failed spec left-out line:\n%s", out)
+		}
+		if len(f.config().Checks) != 0 {
+			t.Fatalf("configured checks = %+v, want none", f.config().Checks)
+		}
+	})
+}
+
+func TestInitSpecCheckCoveredByReplayNotDuplicated(t *testing.T) {
+	parallel(t)
+	f := initNewFx(t, true, initNothing())
+	f.write("Makefile", "spec:\n\tsh spec/check.sh\n")
+	f.write("spec/README.md", "# Specification\n")
+	f.write("spec/model.qnt", "module counter {}\n")
+	f.write("spec/check.sh", "#!/bin/sh\nexit 0\n")
+	f.commitAll("spec")
+	repo, err := git.Open(f.repo, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := repo.Head()
+	tracked, manifests, err := initTrackedManifests(repo, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := initDiscoverSpec(repo, head, tracked, manifests)
+	wantChecks := []project.Check{{Name: "spec", Run: "make spec"}}
+	if got := sp.checks(false, nil); !reflect.DeepEqual(got, wantChecks) {
+		t.Fatalf("checks = %+v, want %+v", got, wantChecks)
+	}
+}
+
+func TestInitEstablishedReportsMissingSpecCheck(t *testing.T) {
+	parallel(t)
+	f := initNewFx(t, false)
+	f.write("spec/README.md", "# Specification\n")
+	f.write("spec/app.feature", "Feature: Home\n  Scenario: Responds\n")
+	f.write("spec/check.sh", "#!/bin/sh\necho '1 passed'\n")
+	f.write(".kogen/project.yaml", project.Template())
+	f.commitAll("configured")
+	head := f.head()
+	out, _ := f.mustRun()
+	if !strings.Contains(out, "Note: detected check spec (sh spec/check.sh) is not in the configured checks") {
+		t.Fatalf("stdout lacks missing spec check note:\n%s", out)
+	}
+	if f.head() != head || f.dirtyPaths() != "" || len(f.requests()) != 0 {
+		t.Fatal("established init changed repository or requested a model")
+	}
+}
+
+func TestInitSpecDiscoveryFindsSpecCheckWithoutFeatureOrQuint(t *testing.T) {
+	parallel(t)
+	f := initNewFx(t, true, initNothing())
+	f.write("spec/README.md", "# Specification\n")
+	f.write("spec/check.sh", "#!/bin/sh\nexit 0\n")
+	f.commitAll("spec")
+	repo, err := git.Open(f.repo, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := repo.Head()
+	tracked, manifests, err := initTrackedManifests(repo, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := initDiscoverSpec(repo, head, tracked, manifests)
+	want := initSpec{
+		prose: []string{"spec/README.md"},
+		check: "sh spec/check.sh",
+	}
+	if !reflect.DeepEqual(sp, want) {
+		t.Fatalf("discovery = %+v, want %+v", sp, want)
+	}
+}
+
+func TestInitSpecCheckCoveredByPackageJSONReplayWithQuint(t *testing.T) {
+	parallel(t)
+	f := initNewFx(t, true, initNothing())
+	f.write("package.json", `{"scripts":{"spec":"sh spec/check.sh"}}`)
+	f.write("spec/README.md", "# Specification\n")
+	f.write("spec/model.qnt", "module counter {}\n")
+	f.write("spec/check.sh", "#!/bin/sh\nexit 0\n")
+	f.commitAll("spec")
+	repo, err := git.Open(f.repo, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := repo.Head()
+	tracked, manifests, err := initTrackedManifests(repo, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := initDiscoverSpec(repo, head, tracked, manifests)
+	wantChecks := []project.Check{{Name: "spec", Run: "npm run spec"}}
+	if got := sp.checks(false, nil); !reflect.DeepEqual(got, wantChecks) {
+		t.Fatalf("checks = %+v, want %+v", got, wantChecks)
+	}
+}
+
+func TestInitSpecCheckCoveredWithoutQuint(t *testing.T) {
+	parallel(t)
+	t.Run("Makefile target used instead of duplicate sh spec/check.sh", func(t *testing.T) {
+		f := initNewFx(t, false)
+		f.write("Makefile", "spec:\n\tsh spec/check.sh\n")
+		f.write("spec/README.md", "# Specification\n")
+		f.write("spec/app.feature", "Feature: Home\n  Scenario: Responds\n")
+		f.write("spec/check.sh", "#!/bin/sh\nexit 0\n")
+		f.write(".kogen/project.yaml", "version: 1\ncommands:\n  setup: []\n  fix: []\n  checks:\n    - name: spec\n      run: make spec\n")
+		f.commitAll("configured")
+		repo, err := git.Open(f.repo, f.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := repo.Head()
+		tracked, manifests, err := initTrackedManifests(repo, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp := initDiscoverSpec(repo, head, tracked, manifests)
+		wantChecks := []project.Check{{Name: "spec", Run: "make spec"}}
+		if got := sp.checks(false, nil); !reflect.DeepEqual(got, wantChecks) {
+			t.Fatalf("checks = %+v, want %+v", got, wantChecks)
+		}
+		out, _ := f.mustRun()
+		if strings.Contains(out, "Note: detected check spec") {
+			t.Fatalf("established init emitted spurious spec note:\n%s", out)
+		}
+	})
+	t.Run("package.json script used without Quint", func(t *testing.T) {
+		f := initNewFx(t, true, initNothing())
+		f.write("package.json", `{"scripts":{"spec":"sh spec/check.sh"}}`)
+		f.write("spec/README.md", "# Specification\n")
+		f.write("spec/app.feature", "Feature: Home\n  Scenario: Responds\n")
+		f.write("spec/check.sh", "#!/bin/sh\nexit 0\n")
+		f.commitAll("spec")
+		repo, err := git.Open(f.repo, f.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := repo.Head()
+		tracked, manifests, err := initTrackedManifests(repo, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp := initDiscoverSpec(repo, head, tracked, manifests)
+		wantChecks := []project.Check{{Name: "spec", Run: "npm run spec"}}
+		if got := sp.checks(false, nil); !reflect.DeepEqual(got, wantChecks) {
+			t.Fatalf("checks = %+v, want %+v", got, wantChecks)
+		}
+	})
+	t.Run("already detected npm script is not duplicated", func(t *testing.T) {
+		f := initNewFx(t, true, initNothing())
+		f.write("package.json", `{"scripts":{"test":"sh spec/check.sh"}}`)
+		f.write("spec/README.md", "# Specification\n")
+		f.write("spec/check.sh", "#!/bin/sh\nexit 0\n")
+		f.commitAll("spec")
+		repo, err := git.Open(f.repo, f.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := repo.Head()
+		tracked, manifests, err := initTrackedManifests(repo, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp := initDiscoverSpec(repo, head, tracked, manifests)
+		if got := sp.checks(false, []project.Check{{Name: "test", Run: "npm run test"}}); len(got) != 0 {
+			t.Fatalf("checks = %+v, want none when already detected", got)
+		}
+	})
+}
+
+func TestInitSpecCheckHonorsShebangAndMode(t *testing.T) {
+	parallel(t)
+	t.Run("executable bash spec/check.sh runs directly", func(t *testing.T) {
+		f := initNewFx(t, true, initNothing())
+		f.write("spec/README.md", "# Specification\n")
+		f.write("spec/app.feature", "Feature: Home\n  Scenario: Responds\n")
+		f.write("spec/check.sh", "#!/usr/bin/env bash\nset -o pipefail\n[[ 1 == 1 ]]\n")
+		if err := os.Chmod(filepath.Join(f.repo, "spec", "check.sh"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.commitAll("spec")
+		out, _ := f.mustRun()
+		if !strings.Contains(out, "Checks: spec\n") {
+			t.Fatalf("stdout lacks Checks: spec:\n%s", out)
+		}
+		want := []project.Check{{Name: "spec", Run: "./spec/check.sh"}}
+		if got := f.config().Checks; !reflect.DeepEqual(got, want) {
+			t.Fatalf("configured checks = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("non-executable non-POSIX spec/check.sh is skipped", func(t *testing.T) {
+		f := initNewFx(t, true, initNothing())
+		f.write("spec/README.md", "# Specification\n")
+		f.write("spec/app.feature", "Feature: Home\n  Scenario: Responds\n")
+		f.write("spec/check.sh", "#!/usr/bin/env bash\n[[ 1 == 1 ]]\n")
+		f.commitAll("spec")
+		repo, err := git.Open(f.repo, f.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := repo.Head()
+		tracked, manifests, err := initTrackedManifests(repo, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp := initDiscoverSpec(repo, head, tracked, manifests)
+		if got := sp.checks(false, nil); len(got) != 0 {
+			t.Fatalf("checks = %+v, want none for non-executable bash script", got)
+		}
+	})
+}
