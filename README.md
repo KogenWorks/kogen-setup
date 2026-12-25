@@ -132,6 +132,14 @@ and `features/screen/README.md`, which names the sentences
 and their limits. Running them needs a Mac with Xcode, XcodeGen and an iOS simulator,
 and an app whose `project.yml` defines a scheme named like the app.
 
+Generation for `swift-swiftui-ios` also writes an executable `scripts/screen`
+command (`scripts/screen <screen-id> <approved-picture> <output-dir>`). It
+builds and launches the app through `features/screen/driver.js`, captures
+`<output-dir>/<screen-id>.png`, refuses an all-black capture, and writes
+`<output-dir>/<screen-id>-side.png` with the approved picture on the left and
+the capture on the right. It fails when the app quits on start, and refuses to
+start while another run uses the same simulator or repository.
+
 ## Adopting Kogen
 
 Sign in with a supported route using `kogen provider login`, then run `kogen init`. If multiple routes are available, choose one for discovery and the initial roles. Review the selected setup, fixers, checks, acceptance runner and anything left out in `.kogen/project.yaml`; review the team lineup in `.kogen/models.yaml`, correct project-specific omissions and commit the configuration changes.

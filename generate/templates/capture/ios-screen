@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+'use strict';
+
+const { spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+
+const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const ROOT = path.resolve(__dirname, '..');
+
+function fail(message) {
+  process.stderr.write(`${message}\n`);
+  process.exit(1);
+}
+
+function parseWait(raw) {
+  if (raw === undefined || raw === '') return 5000;
+  const ms = Number(raw);
+  if (raw.trim() === '' || !Number.isFinite(ms) || ms < 0) {
+    fail(`KOGEN_SCREEN_WAIT_MS must be a non-negative number, not ${raw}.`);
+  }
+  return ms;
+}
+
+function statOf(file) {
+  try {
+    return fs.statSync(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    return fail(`Cannot access ${file}.`);
+  }
+}
+
+const image = (...files) => spawnSync(
+  'xcrun',
+  ['swift', path.join(ROOT, 'features', 'screen', 'image.swift'), ...files],
+  { encoding: 'utf8' },
+);
+
+function lock(what) {
+  const port = 20000 + crypto.createHash('sha256').update(what).digest().readUInt32BE(0) % 10000;
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => fail(`Another scripts/screen run is using ${what} (local port ${port}).`));
+    server.listen(port, '127.0.0.1', () => {
+      server.unref();
+      resolve();
+    });
+  });
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.length !== 3) fail('Usage: scripts/screen <screen id> <approved picture> <output folder>.');
+  const [screen, rawPicture, rawOutDir] = args;
+  const waitMs = parseWait(process.env.KOGEN_SCREEN_WAIT_MS);
+  if (!SCREEN_NAME.test(screen)) {
+    fail('Screen id must start with an ASCII letter or digit and use only ASCII letters, digits, dots, underscores, and hyphens.');
+  }
+  const picture = path.resolve(rawPicture);
+  if (!rawPicture || !statOf(picture)?.isFile()) fail(`Approved picture not found: ${rawPicture}.`);
+  if (!rawOutDir) fail('Output folder is required.');
+  const outDir = path.resolve(rawOutDir);
+  if (statOf(outDir)?.isDirectory() === false) fail(`Output folder is not a directory: ${rawOutDir}.`);
+  const capture = path.join(outDir, `${screen}.png`);
+  const side = path.join(outDir, `${screen}-side.png`);
+  for (const output of [capture, side]) {
+    if (statOf(output) && fs.realpathSync(output) === fs.realpathSync(picture)) {
+      fail(`Approved picture is also an output file: ${rawPicture}.`);
+    }
+  }
+  if (image(picture).status !== 0) fail(`Cannot read approved picture: ${rawPicture}.`);
+
+  await lock(`simulator ${process.env.KOGEN_SIMULATOR_UDID || `iPhone 17 of ${os.homedir()}`}`);
+  await lock(`repository ${ROOT}`);
+  fs.rmSync(capture, { force: true });
+  fs.rmSync(side, { force: true });
+
+  const driver = require(path.join(ROOT, 'features', 'screen', 'driver'));
+  try {
+    await driver.assertStarts(screen);
+    await driver.launch(screen);
+    fs.mkdirSync(outDir, { recursive: true });
+    let deadline = null;
+    for (;;) {
+      await driver.screenshot(capture);
+      const result = image(picture, capture, side);
+      if (result.status === 0) break;
+      deadline ??= Date.now() + waitMs;
+      if (result.status !== 2 || Date.now() >= deadline) {
+        throw new Error(result.stderr.trim() || `Cannot write ${side}.`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  } finally {
+    await driver.stop().catch(() => {});
+  }
+}
+
+main().catch((error) => fail(error.message));
