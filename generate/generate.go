@@ -24,6 +24,9 @@ var makefile string
 //go:embed templates/capture/ios-capture-screen
 var iosCaptureScript string
 
+//go:embed templates/capture/ios-screen
+var iosScreenScript string
+
 //go:embed templates/capture/browser-capture-screen
 var browserCaptureScript string
 
@@ -40,6 +43,7 @@ func writeScreenSentences(app, root string) error {
 	for _, file := range [][2]string{
 		{"steps.js", "features/screen/steps.js"},
 		{"driver.js", "features/screen/driver.js"},
+		{"image.swift", "features/screen/image.swift"},
 		{"driver/Host.swift", "features/screen/driver/Host.swift"},
 		{"driver/project.yml", "features/screen/driver/project.yml"},
 		{"driver/ScreenDriverUITests.swift", "features/screen/driver/ScreenDriverUITests.swift"},
@@ -91,6 +95,9 @@ func writeCaptureScripts(stack, app, root string) error {
 	}
 	if stack != "swift-swiftui-ios" {
 		return nil
+	}
+	if err := os.WriteFile(filepath.Join(dir, "screen"), []byte(iosScreenScript), 0o755); err != nil {
+		return err
 	}
 	return writeScreenSentences(app, root)
 }

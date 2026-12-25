@@ -287,6 +287,17 @@ async function launch(screen) {
   await drive({ action: 'launch', screen });
 }
 
+async function assertStarts(screen) {
+  await prepare();
+  const started = await simctl('launch', '--terminate-running-process', udid, appBundleId, '-screen', screen);
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  try {
+    process.kill(Number(started.split(':').pop()), 0);
+  } catch {
+    throw new Error(`The app quit when started with -screen ${screen}.`);
+  }
+}
+
 function snapshot() {
   return drive({ action: 'snapshot' });
 }
@@ -315,4 +326,4 @@ async function stop() {
   }
 }
 
-module.exports = { launch, snapshot, screenshot, stop };
+module.exports = { assertStarts, launch, snapshot, screenshot, stop };

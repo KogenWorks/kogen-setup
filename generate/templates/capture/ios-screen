@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+'use strict';
+
+const { execFile } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+
+const SCREEN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const ROOT = path.resolve(__dirname, '..');
+
+function fail(message) {
+  process.stderr.write(`${message}\n`);
+  process.exit(1);
+}
+
+function parseWait(raw) {
+  if (raw === undefined || raw === '') return 5000;
+  const ms = Number(raw);
+  if (raw.trim() === '' || !Number.isFinite(ms) || ms < 0) {
+    fail(`KOGEN_SCREEN_WAIT_MS must be a non-negative number, not ${raw}.`);
+  }
+  return ms;
+}
+
+function statOf(file) {
+  try {
+    return fs.statSync(file, { bigint: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    return fail(`Cannot access ${file}.`);
+  }
+}
+
+// Asynchronous, so the driver keeps answering its UI test runner while Swift runs.
+const image = (...files) => new Promise((resolve) => {
+  execFile(
+    'xcrun',
+    ['swift', path.join(ROOT, 'features', 'screen', 'image.swift'), ...files],
+    (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stderr }),
+  );
+});
+
+const portOf = (what) => 20000 + crypto.createHash('sha256').update(what).digest().readUInt32BE(0) % 10000;
+
+function lock(what, key = what) {
+  const port = portOf(key);
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => fail(`Another scripts/screen run is using ${what} (local port ${port}).`));
+    server.listen(port, '127.0.0.1', () => {
+      server.unref();
+      resolve();
+    });
+  });
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.length !== 3) fail('Usage: scripts/screen <screen id> <approved picture> <output folder>.');
+  const [screen, rawPicture, rawOutDir] = args;
+  const waitMs = parseWait(process.env.KOGEN_SCREEN_WAIT_MS);
+  if (!SCREEN_NAME.test(screen)) {
+    fail('Screen id must start with an ASCII letter or digit and use only ASCII letters, digits, dots, underscores, and hyphens.');
+  }
+  const picture = path.resolve(rawPicture);
+  if (!rawPicture || !statOf(picture)?.isFile()) fail(`Approved picture not found: ${rawPicture}.`);
+  if (!rawOutDir) fail('Output folder is required.');
+  const outDir = path.resolve(rawOutDir);
+  if (statOf(outDir)?.isDirectory() === false) fail(`Output folder is not a directory: ${rawOutDir}.`);
+  const capture = path.join(outDir, `${screen}.png`);
+  const side = path.join(outDir, `${screen}-side.png`);
+  const approved = statOf(picture);
+  for (const output of [capture, side]) {
+    const existing = statOf(output);
+    if (existing && existing.dev === approved.dev && existing.ino === approved.ino) {
+      fail(`Approved picture is also an output file: ${rawPicture}.`);
+    }
+  }
+  if ((await image(picture)).status !== 0) fail(`Cannot read approved picture: ${rawPicture}.`);
+
+  const simulator = `simulator ${process.env.KOGEN_SIMULATOR_UDID || `iPhone 17 of user ${os.userInfo().uid}`}`;
+  // The folder's identity, not its spelling, which may differ in letter case between runs.
+  const root = statOf(ROOT);
+  const repository = `repository ${root.dev}:${root.ino}`;
+  await lock(simulator);
+  // The two keys can hash to one port, which this run then already holds.
+  if (portOf(repository) !== portOf(simulator)) await lock(`repository ${ROOT}`, repository);
+  fs.rmSync(capture, { force: true });
+  fs.rmSync(side, { force: true });
+
+  const driver = require(path.join(ROOT, 'features', 'screen', 'driver'));
+  try {
+    await driver.assertStarts(screen);
+    await driver.launch(screen);
+    fs.mkdirSync(outDir, { recursive: true });
+    let deadline = null;
+    for (;;) {
+      await driver.screenshot(capture);
+      const result = await image(picture, capture, side);
+      if (result.status === 0) break;
+      deadline ??= Date.now() + waitMs;
+      if (result.status !== 2 || Date.now() >= deadline) {
+        throw new Error(result.stderr.trim() || `Cannot write ${side}.`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  } finally {
+    await driver.stop().catch(() => {});
+  }
+}
+
+// Exits only once the message is written: a long build failure does not fit in a pipe at once.
+main().catch((error) => process.stderr.write(`${error.message}\n`, () => process.exit(1)));
