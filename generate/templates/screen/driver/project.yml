@@ -1,0 +1,33 @@
+name: ScreenDriver
+options:
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  ScreenDriverHost:
+    type: application
+    platform: iOS
+    sources: [Host.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.screen-driver-host
+  ScreenDriverUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ScreenDriverUITests.swift]
+    dependencies:
+      - target: ScreenDriverHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.screen-driver
+        TEST_TARGET_NAME: ScreenDriverHost
+schemes:
+  ScreenDriver:
+    build:
+      targets:
+        ScreenDriverHost: all
+        ScreenDriverUITests: [test]
+    test:
+      targets: [ScreenDriverUITests]
