@@ -192,10 +192,22 @@ function serve(request, response) {
       } catch {
         return;
       }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.id !== pending.command.id) {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        const current = pending;
+        pending = null;
+        current.resolve({ error: 'invalid reply from UI test runner' });
         return;
       }
-      if (pending.command.action === 'snapshot' && !parsed.error && !Array.isArray(parsed.elements)) {
+      if (parsed.id !== undefined && parsed.id !== pending.command.id) {
+        return;
+      }
+      if (!parsed.error && !Array.isArray(parsed.elements)) {
+        const current = pending;
+        pending = null;
+        current.resolve({ error: 'invalid reply from UI test runner' });
+        return;
+      }
+      if (parsed.id !== pending.command.id) {
         return;
       }
       const current = pending;
@@ -247,6 +259,7 @@ function prepare() {
       buildRunner(destination),
       simctl('bootstatus', udid, '-b'),
     ]).catch((error) => {
+      stopping = true;
       killAll();
       throw error;
     });

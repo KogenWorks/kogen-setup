@@ -37,7 +37,7 @@ final class ScreenDriverUITests: XCTestCase {
     @MainActor
     func testDrive() throws {
         let environment = ProcessInfo.processInfo.environment
-        let control = environment["SCREEN_CONTROL_URL"] ?? ""
+        let control = try XCTUnwrap(environment["SCREEN_CONTROL_URL"].flatMap { URL(string: $0)?.host != nil ? $0 : nil })
         let next = try XCTUnwrap(URL(string: control + "/next"))
         let result = try XCTUnwrap(URL(string: control + "/result"))
         let app = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["SCREEN_APP_ID"]))

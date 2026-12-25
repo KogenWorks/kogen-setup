@@ -619,6 +619,27 @@ func TestCaptureScriptsGenerated(t *testing.T) {
 				if err != nil || !strings.Contains(string(driver), "const APP = 'probe';") {
 					t.Fatalf("screen driver: err=%v; want the app name in it", err)
 				}
+				driverSrc := string(driver)
+				for _, want := range []string{"Array.isArray(parsed)", "!parsed.error", "Array.isArray(parsed.elements)"} {
+					if !strings.Contains(driverSrc, want) {
+						t.Errorf("screen driver missing %q", want)
+					}
+				}
+				catchIdx := strings.Index(driverSrc, ".catch(")
+				endIdx := -1
+				if catchIdx >= 0 {
+					endIdx = strings.Index(driverSrc[catchIdx:], "});")
+				}
+				if catchIdx < 0 || endIdx < 0 {
+					t.Errorf("screen driver missing preparation catch handler")
+				} else {
+					catchBody := driverSrc[catchIdx : catchIdx+endIdx]
+					stopIdx := strings.Index(catchBody, "stopping = true")
+					killIdx := strings.Index(catchBody, "killAll()")
+					if stopIdx < 0 || killIdx < 0 || stopIdx > killIdx {
+						t.Errorf("screen driver preparation catch handler must set stopping = true before killAll()")
+					}
+				}
 				screenFiles := []string{
 					"features/steps/screen.js",
 					"features/screen/steps.js",
@@ -649,7 +670,7 @@ func TestCaptureScriptsGenerated(t *testing.T) {
 				if strings.Contains(string(screenReadme), "not on the screen fails") {
 					t.Errorf("screen README still claims identifiers not on the screen fail")
 				}
-				for _, want := range []string{"same left edge", "duplicated", "zero-sized", "zero-opacity", "vertical overlap", "Label"} {
+				for _, want := range []string{`Exact numbers and "same left edge"`, "empty or duplicated", "zero-sized", "zero-opacity", "vertical overlap", "Label"} {
 					if !strings.Contains(string(screenReadme), want) {
 						t.Errorf("screen README missing %q", want)
 					}
@@ -665,9 +686,32 @@ func TestCaptureScriptsGenerated(t *testing.T) {
 				if err != nil {
 					t.Fatalf("ScreenDriverUITests.swift: %v", err)
 				}
-				for _, want := range []string{"super.record(issue)", "isFinite", "app.terminate()"} {
-					if !strings.Contains(string(uiTests), want) {
+				uiTestsSrc := string(uiTests)
+				for _, want := range []string{"super.record(issue)", "isFinite", "?.host != nil"} {
+					if !strings.Contains(uiTestsSrc, want) {
 						t.Errorf("ScreenDriverUITests.swift missing %q", want)
+					}
+				}
+				deferIdx := strings.Index(uiTestsSrc, "defer {")
+				if deferIdx < 0 {
+					t.Errorf("ScreenDriverUITests.swift missing defer block")
+				} else {
+					rest := uiTestsSrc[deferIdx:]
+					depth := 0
+					deferBody := ""
+					for i := 0; i < len(rest); i++ {
+						if rest[i] == '{' {
+							depth++
+						} else if rest[i] == '}' {
+							depth--
+							if depth == 0 {
+								deferBody = rest[:i+1]
+								break
+							}
+						}
+					}
+					if !strings.Contains(deferBody, "app.terminate()") {
+						t.Errorf("ScreenDriverUITests.swift must call app.terminate() inside defer")
 					}
 				}
 			} else if _, err := os.Stat(filepath.Join(appDir, "features")); !os.IsNotExist(err) {
