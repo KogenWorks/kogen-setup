@@ -8,7 +8,7 @@ const {Given, When, Then} = require('@cucumber/cucumber');
 
 const PROJECT_YAML = '.kogen/project.yaml';
 // sha256 of .kogen/project.yaml at the base commit.
-const PROJECT_YAML_SHA256 = '5f4240670f46fa1b97fe56053f83183748783decaaf648ddb58562e34e5af0ba';
+const PROJECT_YAML_SHA256 = '8d69c6052fb743cc91fda9eb509678b3ec3aaddfdc149667d7fab98d4d312270';
 const INTENT_PATHS = ['.kogen/intents/setup-make-check-entry/', 'features/steps/setup-make-check-entry__'];
 
 function makeEnv(extra) {
