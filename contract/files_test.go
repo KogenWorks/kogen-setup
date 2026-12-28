@@ -8,9 +8,8 @@ import (
 )
 
 const (
-	nextAcceptance = "Next: set commands.acceptance in .kogen/project.yaml"
-	nextChecks     = "Next: add the project's checks to commands.checks in .kogen/project.yaml"
-	stepsReadme    = "Cucumber step definitions for Kogen acceptance scenarios.\n"
+	nextChecks  = "Next: add the project's checks to commands.checks in .kogen/project.yaml"
+	stepsReadme = "Cucumber step definitions for Kogen acceptance scenarios.\n"
 )
 
 // bridge is the acceptance configuration of the Cucumber bridge Init adds.
@@ -22,24 +21,23 @@ func selectedChatGPT(cfg *project.Config) string {
 	return project.RenderConfig(cfg)
 }
 
-// files-template and one-commit: in a repository without commits, Init writes
-// project.Template(), project.ModelsTemplate() and the `.kogen/local/` ignore line (after the existing .gitignore) and
-// makes the first commit, "Initial commit", of exactly those three files. No model is asked.
 func TestInitFirstCommitOfAnEmptyRepository(t *testing.T) {
 	f := newInitFx(t, false)
 	f.write(".gitignore", "node_modules")
 	out, errs := f.mustRun()
 	wantLines(t, out,
 		"Initialized Kogen in "+f.repo,
+		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Initial commit (the first commit of this repository)",
-		nextAcceptance, nextChecks)
-	equal(t, "stderr", errs, "")
+		nextChecks)
+	equal(t, "stderr", errs, "kogen: checking the acceptance runner\n")
 	equal(t, "requests", len(f.requests()), 0)
 	equal(t, "commits", f.countN(), 1)
 	equal(t, "subject", f.git("log", "-1", "--format=%s"), "Initial commit\n")
-	equalList(t, "committed", f.committed(), []string{".gitignore", project.ModelsPath, project.ConfigPath})
-	equal(t, "project.yaml", f.read(project.ConfigPath), project.Template())
+	equalList(t, "committed", f.committed(), []string{".gitignore", project.ModelsPath, project.ConfigPath, "features/steps/README.md"})
+	equal(t, "project.yaml", f.read(project.ConfigPath), selectedChatGPT(&project.Config{Acceptance: bridge()}))
 	equal(t, "models.yaml", f.read(project.ModelsPath), project.ModelsTemplate())
+	equal(t, "steps README", f.read("features/steps/README.md"), stepsReadme)
 	equal(t, ".gitignore", f.read(".gitignore"), "node_modules\n.kogen/local/\n")
 	equal(t, "status", f.status(), "")
 	if !contains(out, "Commit: "+f.head()[:8]+" ") {
@@ -110,18 +108,19 @@ func TestInitRendersTheCommandsThatPassed(t *testing.T) {
 	equal(t, "status", f.status(), "")
 }
 
-// files-no-bridge: when the bridge writes no report, Init adds no features/steps/README.md and
-// no acceptance configuration, and commits the other two files.
 func TestInitWithoutABridgeWritesNoStepsReadme(t *testing.T) {
 	f := newInitFx(t, true, nothing())
-	f.program("node", "exit 0")
+	f.program("node", `[ "$1" = --version ] && { echo v24.0.0; exit 0; }
+exit 0`)
 	f.write("README.md", "x\n")
 	f.commitAll("first")
-	out, _ := f.mustRun()
+	head := f.head()
+	exit, out, _, err := f.run("")
+	wantSysError(t, exit, err, "environment", "acceptance_unavailable", 3)
+	equal(t, "HEAD", f.head(), head)
 	equal(t, "steps README written", f.exists("features/steps/README.md"), false)
-	equal(t, "project.yaml", f.read(project.ConfigPath), selectedChatGPT(&project.Config{}))
-	equalList(t, "committed", f.committed(), []string{".gitignore", project.ModelsPath, project.ConfigPath})
-	if !contains(out, "\nAcceptance: not configured: ") || !contains(out, nextAcceptance+"\n") {
+	equal(t, "project.yaml written", f.exists(project.ConfigPath), false)
+	if contains(out, "Commit: ") {
 		t.Fatalf("stdout %q", out)
 	}
 }

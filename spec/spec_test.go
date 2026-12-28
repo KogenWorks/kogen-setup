@@ -248,7 +248,8 @@ func newWorld(t *testing.T) *world {
 			t.Fatal(err)
 		}
 	}
-	w.writeProgram("node", `[ -n "$KOGEN_ACCEPTANCE_REPORT" ] && echo '{}' > "$KOGEN_ACCEPTANCE_REPORT"
+	w.writeProgram("node", `[ "$1" = --version ] && { echo v24.0.0; exit 0; }
+[ -n "$KOGEN_ACCEPTANCE_REPORT" ] && echo '{}' > "$KOGEN_ACCEPTANCE_REPORT"
 exit 0`)
 	w.writeProgram("npm", `case "$*" in
   "ci --no-audit --no-fund") exit 0;;
@@ -713,6 +714,22 @@ func (w *world) execute(st step, ctx string) {
 		return
 	case "KOGEN_INIT_ROUTE is unset":
 		w.env = envWithout(w.env, "KOGEN_INIT_ROUTE")
+		return
+	case "acceptance tools are unavailable":
+		w.tools = verify.Tools{}
+		gitBin, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanBin := filepath.Join(w.base, "no-tools-bin")
+		if err := os.MkdirAll(cleanBin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		wrapper := "#!/bin/sh\nexec " + shellQuote(gitBin) + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(cleanBin, "git"), []byte(wrapper), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		w.env = envWith(envWithout(envWithout(envWithout(w.env, "KOGEN_NODE"), "KOGEN_CUCUMBER"), "KOGEN_QUINT"), "PATH="+cleanBin)
 		return
 	case "setup Init runs":
 		w.runInit()

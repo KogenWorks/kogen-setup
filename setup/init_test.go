@@ -506,7 +506,8 @@ exit 3`)
   "run lint") exit 2;;
 esac
 exit 3`)
-	f.program("node", `[ -n "$FAKE_NODE_STATUS" ] && exit "$FAKE_NODE_STATUS"
+	f.program("node", `[ "$1" = --version ] && { echo v24.0.0; exit 0; }
+[ -n "$KOGEN_ACCEPTANCE_REPORT" ] && [ -n "$FAKE_NODE_STATUS" ] && exit "$FAKE_NODE_STATUS"
 [ -n "$KOGEN_ACCEPTANCE_REPORT" ] && echo '{}' > "$KOGEN_ACCEPTANCE_REPORT"
 exit 0`)
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
@@ -679,15 +680,17 @@ func TestInitEmptyRepositoryMakesTheFirstCommit(t *testing.T) {
 	out, errs := f.mustRun()
 	initWantLines(t, out,
 		"Initialized Kogen in "+f.repo,
+		"Acceptance: Cucumber bridge added in features/steps",
 		"Commit: {sha8} Initial commit (the first commit of this repository)",
-		initNextAcceptance, initNextChecks)
-	if errs != "" || len(f.requests()) != 0 {
+		initNextChecks)
+	if errs != "kogen: checking the acceptance runner\n" || len(f.requests()) != 0 {
 		t.Fatalf("stderr %q, %d requests", errs, len(f.requests()))
 	}
-	if f.subject() != "Initial commit" || !reflect.DeepEqual(f.commitFiles(), []string{".gitignore", ".kogen/models.yaml", ".kogen/project.yaml"}) {
+	if f.subject() != "Initial commit" || !reflect.DeepEqual(f.commitFiles(), []string{".gitignore", ".kogen/models.yaml", ".kogen/project.yaml", "features/steps/README.md"}) {
 		t.Fatalf("commit %q %v", f.subject(), f.commitFiles())
 	}
-	if f.read(".kogen/project.yaml") != project.Template() || f.read(project.ModelsPath) != project.ModelsTemplate() || f.read(".gitignore") != ".kogen/local/\n" {
+	wantCfg := project.RenderConfig(&project.Config{Acceptance: &project.Acceptance{Run: project.AcceptanceCommand("features/steps", project.KogenRunner), StepsDir: "features/steps"}})
+	if f.read(".kogen/project.yaml") != wantCfg || f.read(project.ModelsPath) != project.ModelsTemplate() || f.read(".gitignore") != ".kogen/local/\n" || f.read("features/steps/README.md") != initBridgeReadmeText {
 		t.Fatalf("files: %q %q", f.read(".kogen/project.yaml"), f.read(".gitignore"))
 	}
 	if st := f.dirtyPaths(); st != "" {
@@ -1178,19 +1181,14 @@ func TestInitReportsAnExistingRunnerThatDoesNotStart(t *testing.T) {
 	f.write("package.json", `{"devDependencies":{"@cucumber/cucumber":"13.3.0"}}`)
 	f.write("features/steps/a.js", "this is not JavaScript\n")
 	f.commitAll("node app")
+	head := f.head()
 	f.env = append(f.env, "FAKE_NODE_STATUS=1")
-	out, _ := f.mustRun()
-	initWantLines(t, out,
-		"Initialized Kogen in "+f.repo,
-		"Setup: none",
-		"Fix: none",
-		"Checks: none found",
-		"Protect: none",
-		"Acceptance: not configured: the runner check failed with status 1",
-		"Commit: {sha8} Add Kogen configuration",
-		initNextAcceptance, initNextChecks)
-	if f.exists("features/steps/README.md") {
-		t.Fatal("added the bridge next to an existing runner")
+	e := f.wantError("environment", "acceptance_unavailable", 3)
+	if !strings.Contains(e.Detail, "node_modules/@cucumber/cucumber/bin/cucumber.js") || !strings.Contains(e.Detail, "rerun kogen init") {
+		t.Fatalf("detail %q", e.Detail)
+	}
+	if f.head() != head || f.exists(".kogen/project.yaml") || f.exists("features/steps/README.md") {
+		t.Fatalf("refusal wrote files or moved HEAD: head %s -> %s", head, f.head())
 	}
 }
 
@@ -1199,19 +1197,15 @@ func TestInitBridgeThatWritesNoReportIsNotAdded(t *testing.T) {
 	f := initNewFx(t, true, initNothing())
 	f.write("README.md", "x\n")
 	f.commitAll("notes")
-	f.program("node", "exit 0")
-	out, _ := f.mustRun()
-	initWantLines(t, out,
-		"Initialized Kogen in "+f.repo,
-		"Setup: none",
-		"Fix: none",
-		"Checks: none found",
-		"Protect: none",
-		"Acceptance: not configured: the runner check wrote no report",
-		"Commit: {sha8} Add Kogen configuration",
-		initNextAcceptance, initNextChecks)
-	if f.exists("features/steps/README.md") || !reflect.DeepEqual(f.commitFiles(), []string{".gitignore", ".kogen/models.yaml", ".kogen/project.yaml"}) {
-		t.Fatalf("files %v", f.commitFiles())
+	head := f.head()
+	f.program("node", `[ "$1" = --version ] && { echo v24.0.0; exit 0; }
+exit 0`)
+	e := f.wantError("environment", "acceptance_unavailable", 3)
+	if !strings.Contains(e.Detail, "the runner check wrote no report") || !strings.Contains(e.Detail, "rerun kogen init") {
+		t.Fatalf("detail %q", e.Detail)
+	}
+	if f.head() != head || f.exists(".kogen/project.yaml") || f.exists("features/steps/README.md") {
+		t.Fatalf("refusal wrote files or moved HEAD: head %s -> %s", head, f.head())
 	}
 }
 
@@ -1601,7 +1595,7 @@ func TestInitFirstCommitFailureLeavesNothingStaged(t *testing.T) {
 	os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755)
 	e := f.wantError("environment", "commit_failed", 3)
 	_ = e
-	if got := f.git("status", "--porcelain"); got != "?? .gitignore\n?? .kogen/\n" {
+	if got := f.git("status", "--porcelain"); got != "?? .gitignore\n?? .kogen/\n?? features/\n" {
 		t.Fatalf("status %q", got)
 	}
 }
@@ -1651,7 +1645,7 @@ func TestInitCommitSubjectsFollowTheRepositoryState(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ := f.mustRun()
-	initWantLines(t, out, "Initialized Kogen in "+f.repo, "Commit: {sha8} Add Kogen configuration", initNextAcceptance, initNextChecks)
+	initWantLines(t, out, "Initialized Kogen in "+f.repo, "Commit: {sha8} Add Kogen configuration", initNextChecks)
 	if f.subject() != "Initial commit" {
 		t.Fatal(f.subject())
 	}
@@ -2535,22 +2529,20 @@ func TestInitLeavesTheBridgeOutWhenTheStepsReadmeDiffers(t *testing.T) {
 	f.write("README.md", "# notes\n")
 	f.write("features/steps/README.md", "mine\n")
 	f.commitAll("notes")
+	head := f.head()
 
-	exit, out, errs, err := f.run(f.repo)
-	if err != nil || exit != 0 {
-		t.Fatalf("exit %d: %v\n%s\n%s", exit, err, out, errs)
+	e := f.wantError("environment", "acceptance_unavailable", 3)
+	if !strings.Contains(e.Detail, "features/steps/README.md already exists") || !strings.Contains(e.Detail, "rerun kogen init") {
+		t.Fatalf("detail %q", e.Detail)
 	}
-	if !strings.Contains(out, "Acceptance: not configured: features/steps/README.md already exists, so the Cucumber bridge was left out\n") {
-		t.Fatalf("output:\n%s", out)
-	}
-	if f.config().Acceptance != nil {
-		t.Fatal("acceptance configured")
+	if len(f.requests()) != 0 {
+		t.Fatalf("expected 0 model requests before bridge conflict refusal, got %d", len(f.requests()))
 	}
 	if f.read("features/steps/README.md") != "mine\n" {
 		t.Fatal("README changed")
 	}
-	if got := f.commitFiles(); !reflect.DeepEqual(got, []string{".gitignore", ".kogen/models.yaml", ".kogen/project.yaml"}) {
-		t.Fatalf("commit files %v", got)
+	if f.head() != head || f.exists(".kogen/project.yaml") {
+		t.Fatalf("refusal wrote files or moved HEAD: head %s -> %s", head, f.head())
 	}
 }
 
@@ -2756,5 +2748,516 @@ func TestInitConverseReadFileBeforeSubmit(t *testing.T) {
 	wantChecks := []project.Check{{Name: "build", Run: "test -f project.yml"}}
 	if !reflect.DeepEqual(cfg.Checks, wantChecks) {
 		t.Fatalf("checks = %v, want %v", cfg.Checks, wantChecks)
+	}
+}
+
+func initTestInstallKogen(t *testing.T, root string) {
+	t.Helper()
+	binDir := filepath.Join(root, "bin")
+	cucumberBin := filepath.Join(root, "lib", "cucumber", "node_modules", "@cucumber", "cucumber", "bin")
+	for _, d := range []string{binDir, cucumberBin} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nodePath := filepath.Join(binDir, "fake-node")
+	script := "#!/bin/sh\n[ \"$1\" = --version ] && { echo v24.0.0; exit 0; }\n[ -n \"$KOGEN_CUCUMBER\" ] || exit 1\n[ -f \"$KOGEN_CUCUMBER/@cucumber/cucumber/bin/cucumber.js\" ] || exit 1\n[ -n \"$KOGEN_ACCEPTANCE_REPORT\" ] && echo '{}' > \"$KOGEN_ACCEPTANCE_REPORT\"\nexit 0\n"
+	if err := os.WriteFile(nodePath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "node-path"), []byte(nodePath+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cucumberBin, "cucumber.js"), []byte("process.exit(0);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "kogen"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func initTestCleanBin(t *testing.T, extra ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range append([]string{"git", "sh", "tar", "cp"}, extra...) {
+		target, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		script := "#!/bin/sh\nexec " + initShellQuote(target) + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestInitConfiguresAcceptanceForEveryKnownStackWithoutEnv(t *testing.T) {
+	parallel(t)
+	cases := []struct {
+		name           string
+		files          map[string]string
+		installKogen   bool
+		wantRunner     project.Runner
+		wantStepsDir   string
+		wantBridgeFile bool
+	}{
+		{
+			name: "astro-content",
+			files: map[string]string{
+				"package.json":      `{"name":"demo-site","scripts":{"build":"echo ok"}}`,
+				"package-lock.json": "{}\n",
+				"spec/app.feature":  "Feature: Home\n  Scenario: Loads\n    Then ok\n",
+				"spec/check.sh":     "#!/bin/sh\nexit 0\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "node-cucumber",
+			files: map[string]string{
+				"package.json":                           `{"name":"demo-node","scripts":{"test":"echo ok"},"devDependencies":{"@cucumber/cucumber":"13.3.0"}}`,
+				"package-lock.json":                      "{}\n",
+				"features/step_definitions/app_steps.js": "module.exports = {}\n",
+			},
+			installKogen:   false,
+			wantRunner:     project.ProjectRunner,
+			wantStepsDir:   "features/step_definitions",
+			wantBridgeFile: false,
+		},
+		{
+			name: "elixir-mix",
+			files: map[string]string{
+				"mix.exs":        "defmodule Demo.MixProject do\n  def project, do: [app: :demo, deps: []]\nend\n",
+				".formatter.exs": "[]\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "go",
+			files: map[string]string{
+				"go.mod":  "module example.invalid/demo\n\ngo 1.27\n",
+				"main.go": "package main\nfunc main() {}\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "rust-cargo",
+			files: map[string]string{
+				"Cargo.toml": "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+				"Cargo.lock": "version = 3\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "python",
+			files: map[string]string{
+				"pyproject.toml": "[project]\nname = \"demo\"\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "ruby-bundler",
+			files: map[string]string{
+				"Gemfile":      "source 'https://rubygems.example'\n",
+				"Gemfile.lock": "GEM\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "php-composer",
+			files: map[string]string{
+				"composer.json": `{"name":"demo/app"}`,
+				"composer.lock": "{}\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "gradle",
+			files: map[string]string{
+				"build.gradle": "plugins {}\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "maven",
+			files: map[string]string{
+				"pom.xml": "<project/>\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "swift-ios-screen",
+			files: map[string]string{
+				"scripts/screen":           "#!/bin/sh\nexit 0\n",
+				"features/screen/steps.js": "module.exports = {}\n",
+				"features/steps/screen.js": "require('../screen/steps')\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name: "maintained-spec-bindings",
+			files: map[string]string{
+				"spec/behavior.feature": "Feature: Demo\n  Scenario: Works\n    Then ok\n",
+				"spec/steps/demo.js":    "module.exports = {}\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "spec/steps",
+			wantBridgeFile: false,
+		},
+		{
+			name: "plain-repo",
+			files: map[string]string{
+				"README.md": "# demo\n",
+			},
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+		{
+			name:           "empty-repo",
+			files:          nil,
+			installKogen:   true,
+			wantRunner:     project.KogenRunner,
+			wantStepsDir:   "features/steps",
+			wantBridgeFile: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parallel(t)
+			signedIn := len(tc.files) > 0
+			var script []initSSE
+			if signedIn {
+				script = []initSSE{initNothing()}
+			}
+			f := initNewFx(t, signedIn, script...)
+			f.tools = verify.Tools{}
+			cleanBin := initTestCleanBin(t)
+			if tc.installKogen {
+				initTestInstallKogen(t, filepath.Join(f.home, ".local", "lib", "kogen"))
+			}
+			pathEnv := cleanBin
+			if !tc.installKogen {
+				if err := os.WriteFile(filepath.Join(cleanBin, "node"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && { echo v24.0.0; exit 0; }\n[ -n \"$KOGEN_ACCEPTANCE_REPORT\" ] && echo '{}' > \"$KOGEN_ACCEPTANCE_REPORT\"\nexit 0\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(cleanBin, "npm"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.env = []string{
+				"HOME=" + f.home,
+				"PATH=" + pathEnv,
+				"KOGEN_PROVIDER_URL=" + f.srv.URL,
+				"GIT_CONFIG_GLOBAL=/dev/null",
+				"GIT_CONFIG_NOSYSTEM=1",
+			}
+			for rel, content := range tc.files {
+				f.write(rel, content)
+			}
+			if len(tc.files) > 0 {
+				f.commitAll("seed " + tc.name)
+			}
+			out, _ := f.mustRun()
+			cfg := f.config()
+			if !cfg.AcceptanceConfigured() {
+				t.Fatalf("acceptance not configured:\n%s\nstdout:\n%s", f.read(".kogen/project.yaml"), out)
+			}
+			wantRun := project.AcceptanceCommand(tc.wantStepsDir, tc.wantRunner)
+			if cfg.Acceptance.Run != wantRun || cfg.Acceptance.StepsDir != tc.wantStepsDir {
+				t.Fatalf("acceptance = %+v, want run %q steps_dir %q", cfg.Acceptance, wantRun, tc.wantStepsDir)
+			}
+			if strings.Contains(f.read(".kogen/project.yaml"), "run: null") {
+				t.Fatalf("wrote null acceptance runner:\n%s", f.read(".kogen/project.yaml"))
+			}
+			if f.exists("features/steps/README.md") != tc.wantBridgeFile {
+				t.Fatalf("features/steps/README.md exists = %v, want %v", f.exists("features/steps/README.md"), tc.wantBridgeFile)
+			}
+		})
+	}
+}
+
+func TestInitResolvesInstalledKogenLayoutsWithoutEnv(t *testing.T) {
+	parallel(t)
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, home, bin string)
+	}{
+		{
+			name: "kogen symlink on PATH",
+			setup: func(t *testing.T, _, bin string) {
+				installRoot := filepath.Join(t.TempDir(), "custom", "lib", "kogen")
+				initTestInstallKogen(t, installRoot)
+				if err := os.Symlink(filepath.Join(installRoot, "bin", "kogen"), filepath.Join(bin, "kogen")); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "qualified release under HOME",
+			setup: func(t *testing.T, home, _ string) {
+				initTestInstallKogen(t, filepath.Join(home, ".local", "share", "kogen", "qualified", "current", "lib", "kogen"))
+			},
+		},
+		{
+			name: "broken kogen symlink falls through to HOME install",
+			setup: func(t *testing.T, home, bin string) {
+				if err := os.Symlink(filepath.Join(t.TempDir(), "missing", "kogen"), filepath.Join(bin, "kogen")); err != nil {
+					t.Fatal(err)
+				}
+				initTestInstallKogen(t, filepath.Join(home, ".local", "lib", "kogen"))
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parallel(t)
+			f := initNewFx(t, true, initNothing())
+			f.tools = verify.Tools{}
+			cleanBin := initTestCleanBin(t)
+			tc.setup(t, f.home, cleanBin)
+			f.env = []string{
+				"HOME=" + f.home,
+				"PATH=" + cleanBin,
+				"KOGEN_PROVIDER_URL=" + f.srv.URL,
+				"GIT_CONFIG_GLOBAL=/dev/null",
+				"GIT_CONFIG_NOSYSTEM=1",
+			}
+			f.write("README.md", "# app\n")
+			f.commitAll("seed")
+			f.mustRun()
+			cfg := f.config()
+			if !cfg.AcceptanceConfigured() || cfg.Acceptance.StepsDir != "features/steps" {
+				t.Fatalf("acceptance = %+v", cfg.Acceptance)
+			}
+		})
+	}
+}
+
+func TestInitRefusesWithoutWritingNullAcceptance(t *testing.T) {
+	parallel(t)
+	cases := []struct {
+		name           string
+		files          map[string]string
+		hasNode        bool
+		nodeScript     string
+		staleNodePath  bool
+		staleInstall   bool
+		tools          verify.Tools
+		wantMissing    string
+		forbidSubstr   string
+		wantZeroModels bool
+	}{
+		{
+			name:           "missing cucumber on astro repo",
+			files:          map[string]string{"package.json": `{"name":"site"}`},
+			hasNode:        true,
+			wantMissing:    "KOGEN_CUCUMBER",
+			wantZeroModels: true,
+		},
+		{
+			name:           "missing node on astro repo",
+			files:          map[string]string{"package.json": `{"name":"site"}`},
+			hasNode:        false,
+			wantMissing:    "Node 22 or later",
+			wantZeroModels: true,
+		},
+		{
+			name:           "missing cucumber on empty repo",
+			files:          nil,
+			hasNode:        true,
+			wantMissing:    "KOGEN_CUCUMBER",
+			wantZeroModels: true,
+		},
+		{
+			name:           "missing node on project cucumber repo",
+			files:          map[string]string{"package.json": `{"devDependencies":{"@cucumber/cucumber":"13.3.0"}}`},
+			hasNode:        false,
+			wantMissing:    "Node 22 or later",
+			wantZeroModels: true,
+		},
+		{
+			name:           "stale node-path passed by kogen init",
+			files:          map[string]string{"package.json": `{"name":"site"}`},
+			staleNodePath:  true,
+			tools:          verify.Tools{Cucumber: "/unused"},
+			wantMissing:    "reinstall Kogen",
+			forbidSubstr:   "PATH",
+			wantZeroModels: true,
+		},
+		{
+			name:           "broken node executable fails preflight",
+			files:          map[string]string{"package.json": `{"name":"site"}`},
+			nodeScript:     "#!/bin/sh\necho broken >&2\nexit 1\n",
+			tools:          verify.Tools{Cucumber: "/unused"},
+			wantMissing:    "could not run Node",
+			forbidSubstr:   "PATH",
+			wantZeroModels: true,
+		},
+		{
+			name:           "old node version below 22 fails preflight",
+			files:          map[string]string{"package.json": `{"name":"site"}`},
+			nodeScript:     "#!/bin/sh\n[ \"$1\" = --version ] && { echo v20.18.0; exit 0; }\nexit 0\n",
+			tools:          verify.Tools{Cucumber: "/unused"},
+			wantMissing:    "Node 22 or later, found v20.18.0",
+			wantZeroModels: true,
+		},
+		{
+			name:           "node that prints no version fails preflight",
+			files:          map[string]string{"package.json": `{"name":"site"}`},
+			nodeScript:     "#!/bin/sh\nexit 0\n",
+			tools:          verify.Tools{Cucumber: "/unused"},
+			wantMissing:    "unexpected version output",
+			wantZeroModels: true,
+		},
+		{
+			name:           "stale node-path in the installed Kogen with no node on PATH",
+			files:          map[string]string{"package.json": `{"name":"site"}`},
+			staleInstall:   true,
+			wantMissing:    "reinstall Kogen",
+			forbidSubstr:   "PATH",
+			wantZeroModels: true,
+		},
+		{
+			name:           "file named features blocks bridge",
+			files:          map[string]string{"features": "not a directory\n"},
+			hasNode:        true,
+			tools:          verify.Tools{Cucumber: "/unused"},
+			wantMissing:    "features is not a usable directory",
+			wantZeroModels: true,
+		},
+		{
+			name: "missing cucumber package in provided directory",
+			files: map[string]string{
+				"spec/behavior.feature": "Feature: Demo\n  Scenario: Ok\n    Then ok\n",
+				"spec/steps/demo.js":    "module.exports = {}\n",
+			},
+			hasNode:     true,
+			wantMissing: "@cucumber/cucumber",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parallel(t)
+			signedIn := len(tc.files) > 0
+			var script []initSSE
+			if signedIn {
+				script = []initSSE{initNothing()}
+			}
+			f := initNewFx(t, signedIn, script...)
+			cleanBin := initTestCleanBin(t)
+			nodeBin := ""
+			if tc.hasNode {
+				nodeBin = filepath.Join(cleanBin, "node")
+				scriptBody := "#!/bin/sh\n[ \"$1\" = --version ] && { echo v24.0.0; exit 0; }\n[ -n \"$KOGEN_CUCUMBER\" ] && [ -f \"$KOGEN_CUCUMBER/@cucumber/cucumber/bin/cucumber.js\" ] || exit 1\n[ -n \"$KOGEN_ACCEPTANCE_REPORT\" ] && echo '{}' > \"$KOGEN_ACCEPTANCE_REPORT\"\nexit 0\n"
+				if err := os.WriteFile(nodeBin, []byte(scriptBody), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.tools = tc.tools
+			if tc.staleInstall {
+				root := filepath.Join(f.home, ".local", "lib", "kogen")
+				initTestInstallKogen(t, root)
+				if err := os.WriteFile(filepath.Join(root, "node-path"), []byte(filepath.Join(root, "gone-node")+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.staleNodePath {
+				f.tools.Node = filepath.Join(t.TempDir(), "missing-node")
+			}
+			if tc.nodeScript != "" {
+				customNode := filepath.Join(t.TempDir(), "custom-node")
+				if err := os.WriteFile(customNode, []byte(tc.nodeScript), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				f.tools.Node = customNode
+			}
+			if tc.name == "missing cucumber package in provided directory" {
+				f.tools = verify.Tools{Node: nodeBin, Cucumber: t.TempDir()}
+			}
+			f.env = []string{
+				"HOME=" + f.home,
+				"PATH=" + cleanBin,
+				"KOGEN_PROVIDER_URL=" + f.srv.URL,
+				"GIT_CONFIG_GLOBAL=/dev/null",
+				"GIT_CONFIG_NOSYSTEM=1",
+			}
+			for rel, content := range tc.files {
+				f.write(rel, content)
+			}
+			head := ""
+			if len(tc.files) > 0 {
+				f.commitAll("seed")
+				head = f.head()
+			}
+			excludePath := filepath.Join(f.repo, ".git", "info", "exclude")
+			beforeExclude, beforeExcludeErr := os.ReadFile(excludePath)
+			e := f.wantError("environment", "acceptance_unavailable", 3)
+			if strings.Contains(e.Detail, "\n") || !strings.Contains(e.Detail, tc.wantMissing) || !strings.Contains(e.Detail, "rerun kogen init") {
+				t.Fatalf("detail %q does not name %q and next step in one sentence", e.Detail, tc.wantMissing)
+			}
+			if tc.forbidSubstr != "" && strings.Contains(e.Detail, tc.forbidSubstr) {
+				t.Fatalf("detail %q unexpectedly contains %q", e.Detail, tc.forbidSubstr)
+			}
+			if tc.wantZeroModels {
+				if len(f.requests()) != 0 {
+					t.Fatalf("requests = %d, want 0", len(f.requests()))
+				}
+				if f.exists(".kogen") {
+					t.Fatalf("preflight refusal created .kogen")
+				}
+				afterExclude, afterExcludeErr := os.ReadFile(excludePath)
+				if (beforeExcludeErr == nil) != (afterExcludeErr == nil) || string(beforeExclude) != string(afterExclude) {
+					t.Fatalf("preflight refusal modified .git/info/exclude: before=%q (%v) after=%q (%v)", beforeExclude, beforeExcludeErr, afterExclude, afterExcludeErr)
+				}
+				if strings.Contains(string(afterExclude), initIgnore) {
+					t.Fatalf("preflight refusal wrote %q into .git/info/exclude", initIgnore)
+				}
+			}
+			if len(tc.files) == 0 {
+				if revs := strings.TrimSpace(f.git("rev-list", "--all")); revs != "" {
+					t.Fatalf("refusal created commits: %q", revs)
+				}
+			} else if f.head() != head {
+				t.Fatalf("refusal moved HEAD: %s -> %s", head, f.head())
+			}
+			if f.exists(".kogen/project.yaml") || f.exists("features/steps/README.md") {
+				t.Fatalf("refusal wrote files")
+			}
+		})
 	}
 }

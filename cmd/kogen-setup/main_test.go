@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +12,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const usageLine = "usage: kogen-setup <checkout>\n"
@@ -137,8 +140,91 @@ func runGit(t *testing.T, dir string, args ...string) {
 	}
 }
 
+func runCommandWithEnv(t *testing.T, env []string, args ...string) output {
+	t.Helper()
+	cmd := exec.Command(commandPath, args...)
+	cmd.Env = env
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	exit := 0
+	if err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			t.Fatalf("running the command: %v", err)
+		}
+		exit = ee.ExitCode()
+	}
+	return output{exit: exit, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+func isolatedEnv(t *testing.T, home, ceiling, pathValue string, extra ...string) []string {
+	t.Helper()
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "KOGEN_") || strings.HasPrefix(k, "GIT_") || k == "HOME" || k == "PATH" {
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env,
+		"HOME="+home,
+		"PATH="+pathValue,
+		"GIT_CEILING_DIRECTORIES="+ceiling,
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_TERMINAL_PROMPT=0",
+	)
+	return append(env, extra...)
+}
+
+func minimalBinDir(t *testing.T) string {
+	t.Helper()
+	binDir := t.TempDir()
+	for _, name := range []string{"git", "sh", "tar", "cp", "rm", "mkdir", "cat", "echo", "test", "env"} {
+		target, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		quoted := "'" + strings.ReplaceAll(target, "'", `'\''`) + "'"
+		script := "#!/bin/sh\nexec " + quoted + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(binDir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return binDir
+}
+
+func installFakeKogen(t *testing.T, root string) {
+	t.Helper()
+	binDir := filepath.Join(root, "bin")
+	cucumberBin := filepath.Join(root, "lib", "cucumber", "node_modules", "@cucumber", "cucumber", "bin")
+	for _, d := range []string{binDir, cucumberBin} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nodePath := filepath.Join(binDir, "fake-node")
+	nodeScript := "#!/bin/sh\n[ \"$1\" = --version ] && { echo v24.0.0; exit 0; }\n[ -n \"$KOGEN_CUCUMBER\" ] || exit 1\n[ -f \"$KOGEN_CUCUMBER/@cucumber/cucumber/bin/cucumber.js\" ] || exit 1\n[ -n \"$KOGEN_ACCEPTANCE_REPORT\" ] && echo '{}' > \"$KOGEN_ACCEPTANCE_REPORT\"\nexit 0\n"
+	if err := os.WriteFile(nodePath, []byte(nodeScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "node-path"), []byte(nodePath+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cucumberBin, "cucumber.js"), []byte("process.exit(0);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "kogen"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestEmptyGitRepositoryInitializes(t *testing.T) {
 	parent := t.TempDir()
+	home := t.TempDir()
+	installFakeKogen(t, filepath.Join(home, ".local", "lib", "kogen"))
 	repo := filepath.Join(parent, "repo")
 	if err := os.Mkdir(repo, 0o755); err != nil {
 		t.Fatal(err)
@@ -147,7 +233,7 @@ func TestEmptyGitRepositoryInitializes(t *testing.T) {
 	runGit(t, repo, "config", "user.name", "Test")
 	runGit(t, repo, "config", "user.email", "test@example.com")
 
-	got := runCommand(t, parent, repo)
+	got := runCommandWithEnv(t, isolatedEnv(t, home, parent, minimalBinDir(t)), repo)
 	if got.exit != 0 {
 		t.Fatalf("exit = %d, want 0\nstdout: %q\nstderr: %q", got.exit, got.stdout, got.stderr)
 	}
@@ -171,9 +257,190 @@ func TestEmptyGitRepositoryInitializes(t *testing.T) {
 	if r.Configuration.Content != string(written) {
 		t.Errorf("configuration content differs from the written file\nJSON: %q\nfile: %q", r.Configuration.Content, written)
 	}
+	if !strings.Contains(string(written), "KOGEN_CUCUMBER") || !strings.Contains(string(written), "steps_dir: 'features/steps'") || strings.Contains(string(written), "run: null") {
+		t.Errorf("configuration lacks working acceptance runner:\n%s", written)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "features", "steps", "README.md")); err != nil {
+		t.Errorf("missing features/steps/README.md: %v", err)
+	}
 	if strings.TrimSpace(got.stderr) == "" {
 		t.Error("stderr is empty, want Init's human-readable output")
 	}
+}
+
+func TestEmptyGitRepositoryRefusesWithoutAcceptanceRunner(t *testing.T) {
+	parent := t.TempDir()
+	home := t.TempDir()
+	repo := filepath.Join(parent, "repo")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, repo, "init", "-q")
+	runGit(t, repo, "config", "user.name", "Test")
+	runGit(t, repo, "config", "user.email", "test@example.com")
+
+	got := runCommandWithEnv(t, isolatedEnv(t, home, parent, minimalBinDir(t)), repo)
+	if got.exit != 3 {
+		t.Fatalf("exit = %d, want 3\nstdout: %q\nstderr: %q", got.exit, got.stdout, got.stderr)
+	}
+	r := decodeOne(t, got.stdout)
+	if *r.Exit != 3 || !isNull(r.keys["configuration"]) || r.Error == nil || !strings.Contains(*r.Error, "acceptance_unavailable") {
+		t.Fatalf("unexpected JSON: %s", got.stdout)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".kogen", "project.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("wrote .kogen/project.yaml on refusal: %v", err)
+	}
+}
+
+func TestCommittedAstroRepoResolvesInstalledKogenAndRefusesWithoutIt(t *testing.T) {
+	var modelCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		modelCalls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		args, _ := json.Marshal(map[string]any{"setup": []any{}, "fix": []any{}, "checks": []any{}, "protect": []any{}})
+		call := map[string]any{"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "submit_configuration", "arguments": string(args), "status": "completed"}
+		b1, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "output_index": 0, "item": call})
+		b2, _ := json.Marshal(map[string]any{"type": "response.completed", "response": map[string]any{"usage": map[string]any{
+			"input_tokens": 10, "input_tokens_details": map[string]any{"cached_tokens": 0},
+			"output_tokens": 5, "output_tokens_details": map[string]any{"reasoning_tokens": 0},
+		}}})
+		_, _ = io.WriteString(w, "data: "+string(b1)+"\n\ndata: "+string(b2)+"\n\n")
+	}))
+	t.Cleanup(srv.Close)
+
+	makeAstro := func(t *testing.T) (string, string, string) {
+		t.Helper()
+		parent := t.TempDir()
+		home := t.TempDir()
+		credsDir := filepath.Join(home, ".kogen", "credentials")
+		if err := os.MkdirAll(credsDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		creds := fmt.Sprintf(`{"client_id":"oaiapp_fixture","access_token":"tok","refresh_token":"ref","expires_at":%d}`, time.Now().Unix()+3600)
+		if err := os.WriteFile(filepath.Join(credsDir, "chatgpt.json"), []byte(creds), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		repo := filepath.Join(parent, "astro")
+		if err := os.Mkdir(repo, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, repo, "init", "-q")
+		runGit(t, repo, "config", "user.name", "Test")
+		runGit(t, repo, "config", "user.email", "test@example.com")
+		runGit(t, repo, "config", "commit.gpgsign", "false")
+		if err := os.WriteFile(filepath.Join(repo, "package.json"), []byte(`{"name":"site","scripts":{"build":"echo built"}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(repo, "spec"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, "spec", "check.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, repo, "add", "-A")
+		runGit(t, repo, "commit", "-qm", "Initial Astro scaffold")
+		return parent, home, repo
+	}
+
+	t.Run("discovers qualified kogen install without env vars", func(t *testing.T) {
+		parent, home, repo := makeAstro(t)
+		installFakeKogen(t, filepath.Join(home, ".local", "share", "kogen", "qualified", "current", "lib", "kogen"))
+		got := runCommandWithEnv(t, isolatedEnv(t, home, parent, minimalBinDir(t), "KOGEN_PROVIDER_URL="+srv.URL), repo)
+		if got.exit != 0 {
+			t.Fatalf("exit = %d, want 0\nstdout: %q\nstderr: %q", got.exit, got.stdout, got.stderr)
+		}
+		r := decodeOne(t, got.stdout)
+		if r.Configuration == nil || !strings.Contains(r.Configuration.Content, "KOGEN_CUCUMBER") || strings.Contains(r.Configuration.Content, "run: null") {
+			t.Fatalf("unexpected configuration:\n%s", got.stdout)
+		}
+	})
+
+	t.Run("refuses without kogen install and without env vars", func(t *testing.T) {
+		parent, home, repo := makeAstro(t)
+		binDir := minimalBinDir(t)
+		if err := os.WriteFile(filepath.Join(binDir, "node"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && { echo v24.0.0; exit 0; }\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		excludePath := filepath.Join(repo, ".git", "info", "exclude")
+		beforeExclude, beforeErr := os.ReadFile(excludePath)
+		beforeCalls := modelCalls.Load()
+		got := runCommandWithEnv(t, isolatedEnv(t, home, parent, binDir, "KOGEN_PROVIDER_URL="+srv.URL), repo)
+		if got.exit != 3 {
+			t.Fatalf("exit = %d, want 3\nstdout: %q\nstderr: %q", got.exit, got.stdout, got.stderr)
+		}
+		if modelCalls.Load() != beforeCalls {
+			t.Fatalf("model calls = %d, want 0", modelCalls.Load()-beforeCalls)
+		}
+		r := decodeOne(t, got.stdout)
+		if *r.Exit != 3 || !isNull(r.keys["configuration"]) || r.Error == nil || !strings.Contains(*r.Error, "KOGEN_CUCUMBER") {
+			t.Fatalf("unexpected JSON: %s", got.stdout)
+		}
+		if _, err := os.Stat(filepath.Join(repo, ".kogen")); !os.IsNotExist(err) {
+			t.Fatalf("created .kogen on refusal: %v", err)
+		}
+		afterExclude, afterErr := os.ReadFile(excludePath)
+		if (beforeErr == nil) != (afterErr == nil) || string(beforeExclude) != string(afterExclude) {
+			t.Fatalf("modified .git/info/exclude on refusal")
+		}
+	})
+
+	t.Run("refuses stale KOGEN_NODE and Node below 22 without writing exclude or records", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			nodeVal    func(t *testing.T) string
+			wantSubstr string
+			forbidSub  string
+		}{
+			{
+				name:       "stale node-path",
+				nodeVal:    func(t *testing.T) string { return filepath.Join(t.TempDir(), "missing-node") },
+				wantSubstr: "reinstall Kogen",
+				forbidSub:  "PATH",
+			},
+			{
+				name: "node 20",
+				nodeVal: func(t *testing.T) string {
+					p := filepath.Join(t.TempDir(), "node20")
+					if err := os.WriteFile(p, []byte("#!/bin/sh\n[ \"$1\" = --version ] && { echo v20.18.0; exit 0; }\nexit 0\n"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					return p
+				},
+				wantSubstr: "Node 22 or later, found v20.18.0",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				parent, home, repo := makeAstro(t)
+				excludePath := filepath.Join(repo, ".git", "info", "exclude")
+				beforeExclude, beforeErr := os.ReadFile(excludePath)
+				beforeCalls := modelCalls.Load()
+				got := runCommandWithEnv(t, isolatedEnv(t, home, parent, minimalBinDir(t),
+					"KOGEN_PROVIDER_URL="+srv.URL,
+					"KOGEN_NODE="+tc.nodeVal(t),
+					"KOGEN_CUCUMBER="+t.TempDir()), repo)
+				if got.exit != 3 {
+					t.Fatalf("exit = %d, want 3\nstdout: %q\nstderr: %q", got.exit, got.stdout, got.stderr)
+				}
+				if modelCalls.Load() != beforeCalls {
+					t.Fatalf("model calls = %d, want 0", modelCalls.Load()-beforeCalls)
+				}
+				r := decodeOne(t, got.stdout)
+				if *r.Exit != 3 || !isNull(r.keys["configuration"]) || r.Error == nil || !strings.Contains(*r.Error, tc.wantSubstr) {
+					t.Fatalf("unexpected JSON: %s", got.stdout)
+				}
+				if tc.forbidSub != "" && strings.Contains(*r.Error, tc.forbidSub) {
+					t.Fatalf("error %q unexpectedly contains %q", *r.Error, tc.forbidSub)
+				}
+				if _, err := os.Stat(filepath.Join(repo, ".kogen")); !os.IsNotExist(err) {
+					t.Fatalf("created .kogen on refusal: %v", err)
+				}
+				afterExclude, afterErr := os.ReadFile(excludePath)
+				if (beforeErr == nil) != (afterErr == nil) || string(beforeExclude) != string(afterExclude) {
+					t.Fatalf("modified .git/info/exclude on refusal")
+				}
+			})
+		}
+	})
 }
 
 func TestNotAGitRepositoryFails(t *testing.T) {

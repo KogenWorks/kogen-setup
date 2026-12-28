@@ -7,7 +7,8 @@ Feature: Init workflow, preconditions, recovery ownership, and standalone CLI
     And the provider received 0 requests
     And the repository has 1 commit
     And the latest commit subject is "Initial commit"
-    And the latest commit changed exactly ".gitignore,.kogen/models.yaml,.kogen/project.yaml"
+    And the latest commit changed exactly ".gitignore,.kogen/models.yaml,.kogen/project.yaml,features/steps/README.md"
+    And the written project config sets acceptance steps_dir to "features/steps"
     And file ".gitignore" contains ".kogen/local/"
 
   Scenario: Standalone CLI reports written configuration as JSON and is idempotent on repeat runs
@@ -51,6 +52,19 @@ Feature: Init workflow, preconditions, recovery ownership, and standalone CLI
     Given a committed Git repository without Kogen config and without provider login
     When setup Init runs
     Then Init fails with code 4 and error "provider/login"
+    Given an empty Git repository with identity
+    And acceptance tools are unavailable
+    When setup Init runs
+    Then Init fails with code 3 and error "environment/acceptance_unavailable"
+    And the repository has no commits
+    And file ".kogen" does not exist
+    Given a committed Git repository without Kogen config
+    And acceptance tools are unavailable
+    When setup Init runs
+    Then Init fails with code 3 and error "environment/acceptance_unavailable"
+    And the provider received 0 requests
+    And the repository HEAD is unchanged
+    And file ".kogen" does not exist
 
   Scenario: Already initialized repository reports status without model calls or writes
     Given an already initialized Git repository

@@ -71,7 +71,8 @@ func newInitFx(t *testing.T, signedIn bool, script ...reply) *initFx {
   "run lint") exit 2;;
 esac
 exit 3`)
-	f.program("node", `[ -n "$KOGEN_ACCEPTANCE_REPORT" ] && echo '{}' > "$KOGEN_ACCEPTANCE_REPORT"
+	f.program("node", `[ "$1" = --version ] && { echo v24.0.0; exit 0; }
+[ -n "$KOGEN_ACCEPTANCE_REPORT" ] && echo '{}' > "$KOGEN_ACCEPTANCE_REPORT"
 exit 0`)
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
