@@ -108,7 +108,7 @@ func initLoginRouteLines() []string {
 		`no browser, Anthropic API key on standard input: printf '%s' "$ANTHROPIC_API_KEY" | kogen provider login anthropic`,
 		`no browser, Claude Code token on standard input: printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | kogen provider login claude-code`,
 		"kogen provider --help lists every route",
-		`with anthropic or claude-code, init then needs the configuration-first files described in docs/getting-started.md ("Without ChatGPT")`,
+		`sign-in guide: https://github.com/KogenWorks/kogen/blob/main/docs/getting-started.md, section "2. Sign in"`,
 	}
 }
 
