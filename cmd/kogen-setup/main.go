@@ -31,11 +31,13 @@ type result struct {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "generate" {
-		os.Exit(runGenerate(os.Args[2:]))
-	}
 	if len(os.Args) > 1 && os.Args[1] == claudecode.HookSubcommand {
 		os.Exit(claudecode.RunHook(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	sys.MaybeSupervise(os.Args[1:])
+	sys.EnableSupervisor()
+	if len(os.Args) > 1 && os.Args[1] == "generate" {
+		os.Exit(runGenerate(os.Args[2:]))
 	}
 	if len(os.Args) != 2 {
 		message := "usage: kogen-setup <checkout>"
@@ -119,6 +121,7 @@ func runGenerate(args []string) int {
 			s.Stdout, s.Stderr = os.Stderr, os.Stderr
 			stop := s.WatchSignals()
 			defer stop()
+			defer func() { sys.Terminate(s.Groups()) }()
 			if *generatorHelp {
 				r.Exit, err = generate.Help(s, rest[0], *menu, *startingPoint)
 			} else {

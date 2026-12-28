@@ -53,7 +53,7 @@ available, and Git author identity configured, run:
 ```
 
 The stack name must match `^[a-z][a-z0-9-]*$`; the app name must be
-shell-safe: ASCII letters, digits, underscores and hyphens, starting with a letter or digit. The target is created if missing and refused if non-empty.
+shell-safe: ASCII letters, digits, underscores, hyphens and internal single dots, starting with a letter or digit. The target is created if missing and refused if non-empty.
 Generation fetches `https://stack.menu/generators/<stack>.json` and reads the
 selected entry of `starting_points`, replacing every `{{app}}` with the app
 name. Use `generate [--menu <prefix>] [--starting-point <n>] --generator-help <stack>`
@@ -73,24 +73,22 @@ shell, with output on stderr.
 
 A commands object (named recipe) must provide nonblank `create`, `build`, `test` and `run`
 strings. They run in that order: `create` in the target directory, and the rest
-in `<target>/<app>`; the app directory must exist after `create`. These generators add no template, configuration rewrite or
-Git repository. An unnamed list of any length, including four, runs in order: commands start in the target directory, and a command
+in `<target>/<app>`; the app directory must exist after `create`. An unnamed list of any length, including four, runs in order: commands start in the target directory, and a command
 beginning with `cd ` changes the directory for subsequent commands without
-running a process. After all commands finish the app directory must exist. Only
-`elixir-phoenix-liveview` lists then get the Phoenix flow below; other stacks
-return the app path without a Phoenix template, configuration rewrite or Git repository.
+running a process. After all commands finish the app directory must exist.
 
-A named recipe may declare `run_ready` alongside `commands` in the
-selected starting point, for example `{"url":"http://127.0.0.1:8080/","body":"ok"}`.
+A starting point in either recipe form may declare `run_ready` alongside `commands`,
+for example `{"url":"http://127.0.0.1:8080/","body":"ok"}`.
 The `"url"` must be HTTP with a literal loopback IP and an explicit port from
 1 to 65535; `"body"` must be a string. Invalid declarations fail before the
-target is created or any command runs. Without `run_ready`, `run` completes as a
-one-shot command as before; unnamed lists ignore the declaration.
+target is created or any command runs. On named recipes `run_ready` governs `run`;
+on unnamed lists it governs the last non-`cd` command. When `run_ready` is absent on
+a stack dev-server command, built-in loopback readiness stops the server once it answers HTTP 200 (go-service: with body `ok`), or accepts a command that exits 0 by itself.
 
-Before launching `run`, generation refuses an address already accepting connections.
+Before launching the server command, generation refuses an address already accepting connections.
 It waits without a startup cutoff for a live run process and a direct HTTP 200
-whose body exactly matches `"body"`. Redirects are not followed and no proxy is
-used. When ready, the run process group and its descendants are stopped and reaped
+matching `"body"` (built-in dev-server readiness takes any HTTP 200; go-service needs body `ok`). Redirects are not followed and no proxy is
+used. When ready, the run process group and its descendants seen while their parent runs are stopped and reaped
 before success. An early run exit is a failure, and interruption retains its signal
 exit code while cleaning up the owned processes.
 
@@ -111,15 +109,14 @@ When `config/dev.exs` or `config/test.exs` exists and contains
 `hostname: "localhost",`, it is rewritten to read `PGHOST` and `PGPORT`,
 defaulting to `localhost` and `5432`; otherwise the file is left as generated.
 
-Only after `make check` succeeds does Phoenix list-form generation initialize Git and make the
-first commit in `<target>/<app>`. Failures stop immediately and leave files in
+Only after the stack's checks succeed (`make check` for Phoenix list-form, `gofmt`/`go vet`/`go test` and `sh spec/check.sh` for Go, `sh spec/check.sh` for every other curated stack) does generation clean build outputs, initialize Git if needed, and leave one initial commit in `<target>/<app>` with `.gitignore` and a derived module or package name. Failures stop immediately and leave files in
 place. Stdout is exactly one JSON object with `exit`, `path` (the generated app
 path on success, otherwise null) and `error` (null on success). Progress and
 command output go to stderr. The process exit matches `exit`: 0 for success,
 2 for usage or refusal, 1 for execution failure, or the signal exit code for an
 interruption. A failed command is named in the error.
 
-For supported stacks (`elixir-phoenix-liveview`, `go-service`, `go-cli`, `rust-cli`, `rust-service`, `python-fastapi`, `python-django`, `python-scripts-workers`, `typescript-react-vite-browser`, `typescript-next-node`, and `astro-content`), generation writes a starting `spec/` directory with `spec/README.md`, one true Gherkin scenario in `spec/app.feature`, a test run by the stack's existing test tooling, and an executable `spec/check.sh` that `kogen init` configures as the named `spec` check in `.kogen/project.yaml`.
+For all 16 curated stacks (`elixir-phoenix-liveview`, `go-service`, `go-cli`, `rust-cli`, `rust-service`, `python-fastapi`, `python-django`, `python-scripts-workers`, `typescript-react-vite-browser`, `typescript-next-node`, `astro-content`, `expo-react-native`, `swift-swiftui-ios`, `kotlin-compose-android`, `laravel-livewire-postgresql`, and `rails-hotwire-postgresql`), generation writes a starting `spec/` directory with `spec/README.md`, one true Gherkin scenario in `spec/app.feature`, a test or check run by the stack's existing test tooling, and an executable `spec/check.sh` that `kogen init` configures as the named `spec` check in `.kogen/project.yaml`.
 
 Generation does not run Init or replace its individual checks: `make check` is
 an additional aggregate check Init may register. Other standalone invocations

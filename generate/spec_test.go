@@ -155,11 +155,62 @@ func TestSpecGeneratedForSupportedStacks(t *testing.T) {
 			wantCheckCmd: "node --test spec/app.spec.test.mjs",
 			wantTestPart: "astro",
 		},
+		{
+			name:         "expo react native",
+			stack:        "expo-react-native",
+			app:          "demo_mobile",
+			named:        false,
+			setupCmd:     "mkdir -p {{app}}",
+			wantTestPath: "spec/app.spec.test.mjs",
+			wantCheckCmd: "node --test spec/app.spec.test.mjs",
+			wantTestPart: "expo', 'config', '--json'",
+		},
+		{
+			name:         "swift ios",
+			stack:        "swift-swiftui-ios",
+			app:          "supercoding.org",
+			named:        false,
+			setupCmd:     "mkdir -p {{app}}",
+			wantTestPath: "",
+			wantCheckCmd: "xcodebuild test -project SupercodingOrg.xcodeproj -scheme SupercodingOrg",
+			wantTestPart: "",
+		},
+		{
+			name:         "kotlin android",
+			stack:        "kotlin-compose-android",
+			app:          "demo_android",
+			named:        false,
+			setupCmd:     "mkdir -p {{app}} && printf '#!/bin/sh\\nexit 0\\n' > {{app}}/gradlew && chmod +x {{app}}/gradlew",
+			wantTestPath: "",
+			wantCheckCmd: "./gradlew testDebugUnitTest --console=plain",
+			wantTestPart: "",
+		},
+		{
+			name:         "laravel livewire",
+			stack:        "laravel-livewire-postgresql",
+			app:          "demo_php",
+			named:        false,
+			setupCmd:     "mkdir -p {{app}}",
+			wantTestPath: "",
+			wantCheckCmd: "php artisan test",
+			wantTestPart: "",
+		},
+		{
+			name:         "rails hotwire",
+			stack:        "rails-hotwire-postgresql",
+			app:          "demo_rails",
+			named:        false,
+			setupCmd:     "mkdir -p {{app}}/bin && printf '#!/bin/sh\\nexit 0\\n' > {{app}}/bin/rails && chmod +x {{app}}/bin/rails",
+			wantTestPath: "test/integration/spec_test.rb",
+			wantCheckCmd: "bin/rails test test/integration/spec_test.rb",
+			wantTestPart: "GET /up returns success",
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := fixture(t)
+			addStubSpecTools(t, s)
 			var commands any
 			if tc.named {
 				commands = map[string]string{
@@ -211,15 +262,24 @@ func TestSpecGeneratedForSupportedStacks(t *testing.T) {
 			if strings.Contains(string(checkBytes), "{{") {
 				t.Errorf("spec/check.sh has unsubstituted placeholder: %s", checkBytes)
 			}
-			testBytes, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(tc.wantTestPath)))
-			if err != nil {
-				t.Fatalf("%s missing: %v", tc.wantTestPath, err)
+			if tc.wantTestPath != "" {
+				testBytes, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(tc.wantTestPath)))
+				if err != nil {
+					t.Fatalf("%s missing: %v", tc.wantTestPath, err)
+				}
+				if !strings.Contains(string(testBytes), tc.wantTestPart) {
+					t.Errorf("%s got %q; want %q", tc.wantTestPath, string(testBytes), tc.wantTestPart)
+				}
+				if strings.Contains(string(testBytes), "{{") {
+					t.Errorf("%s has unsubstituted placeholder: %s", tc.wantTestPath, testBytes)
+				}
 			}
-			if !strings.Contains(string(testBytes), tc.wantTestPart) {
-				t.Errorf("%s got %q; want %q", tc.wantTestPath, string(testBytes), tc.wantTestPart)
+			if _, err := os.Stat(filepath.Join(appDir, ".gitignore")); err != nil {
+				t.Errorf(".gitignore missing: %v", err)
 			}
-			if strings.Contains(string(testBytes), "{{") {
-				t.Errorf("%s has unsubstituted placeholder: %s", tc.wantTestPath, testBytes)
+			commitCount, err := exec.Command("git", "-C", appDir, "rev-list", "--count", "HEAD").CombinedOutput()
+			if err != nil || strings.TrimSpace(string(commitCount)) != "1" {
+				t.Errorf("git commit count: got %q (%v); want 1", string(commitCount), err)
 			}
 			err = filepath.WalkDir(filepath.Join(appDir, "spec"), func(p string, d os.DirEntry, walkErr error) error {
 				if walkErr != nil {
@@ -239,12 +299,8 @@ func TestSpecGeneratedForSupportedStacks(t *testing.T) {
 
 func TestSpecOmittedForUnsupportedStacks(t *testing.T) {
 	for _, stack := range []string{
-		"swift-swiftui-ios",
-		"kotlin-compose-android",
-		"expo-react-native",
-		"laravel-livewire-postgresql",
-		"rails-hotwire-postgresql",
 		"demo",
+		"custom-stack",
 	} {
 		t.Run(stack, func(t *testing.T) {
 			s, _ := fixture(t)
@@ -316,6 +372,7 @@ func runSpecCheck(t *testing.T, dir string, timeout time.Duration) (string, erro
 func generateWithDir(t *testing.T, stack, app string) string {
 	t.Helper()
 	s, _ := fixture(t)
+	addStubSpecTools(t, s)
 	prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"starting_points": []any{map[string]any{
 			"commands": []string{"mkdir -p {{app}}", "cd {{app}}", "true"},

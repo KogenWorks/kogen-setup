@@ -62,7 +62,7 @@ fi
 			}
 			want := "cargo new my_app --bin in " + target + "\ncargo build in " + root + "\n"
 			if tc.reason == "" {
-				want += "cargo test in " + root + "\ncargo run in " + root + "\n"
+				want += "cargo test in " + root + "\ncargo run in " + root + "\ncargo test --test spec in " + root + "\n"
 			}
 			data, err := os.ReadFile(log)
 			if err != nil || string(data) != want {
@@ -73,6 +73,9 @@ fi
 				err := filepath.WalkDir(target, func(p string, d os.DirEntry, err error) error {
 					if err != nil {
 						return err
+					}
+					if d.IsDir() && d.Name() == ".git" {
+						return filepath.SkipDir
 					}
 					if p != target {
 						rel, err := filepath.Rel(target, p)
@@ -85,6 +88,7 @@ fi
 				})
 				wantFiles := strings.Join([]string{
 					"my_app",
+					"my_app/.gitignore",
 					"my_app/Cargo.toml",
 					"my_app/spec",
 					"my_app/spec/README.md",
@@ -97,6 +101,9 @@ fi
 				}, "\n")
 				if err != nil || strings.Join(files, "\n") != wantFiles {
 					t.Fatalf("got files %v %v, want %q", files, err, wantFiles)
+				}
+				if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
+					t.Fatalf("missing .git: %v", err)
 				}
 			}
 		})

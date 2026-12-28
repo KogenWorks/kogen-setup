@@ -80,3 +80,10 @@ Feature: Application generation via kogen-setup generate
     Then the CLI exits with code 0
     And the generate JSON reports exit 0 and the generated app path
     And the generated Phoenix app has Makefile, PGHOST and PGPORT rewrites, ran format, compile, and test, and has 1 Git commit
+
+  Scenario: Dotted app names, unnamed run_ready, module derivation, gitignore, checks, and initial commit work together
+    Given a menu server with an unnamed go-service recipe with run_ready
+    When kogen-setup generate runs for stack "go-service" app "supercoding.org"
+    Then the CLI exits with code 0
+    And the generate JSON reports exit 0 and the generated app path
+    And the generated go-service app has module "supercoding.org", gitignore, passing checks, no stray binary, closed port, and 1 Git commit

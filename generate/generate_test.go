@@ -103,6 +103,9 @@ func TestRefusals(t *testing.T) {
 		{"empty", "elixir-phoenix-liveview", "", false, true},
 		{"leading_hyphen", "elixir-phoenix-liveview", "-app", false, true},
 		{"leading_underscore", "elixir-phoenix-liveview", "_app", false, true},
+		{"leading_dot", "elixir-phoenix-liveview", ".app", false, true},
+		{"trailing_dot", "elixir-phoenix-liveview", "app.", false, true},
+		{"double_dot", "elixir-phoenix-liveview", "a..b", false, true},
 		{"trailing_newline", "elixir-phoenix-liveview", "app\n", false, true},
 		{"non_ascii", "elixir-phoenix-liveview", "café", false, true},
 		{"nonempty", "elixir-phoenix-liveview", "app", true, false},
@@ -130,7 +133,7 @@ func TestRefusals(t *testing.T) {
 				if strings.Contains(msg, "^[a-z][a-z0-9_]*$") {
 					t.Errorf("error got %q; must not cite retired lowercase-only pattern", msg)
 				}
-				for _, want := range []string{"ASCII letters", "digits", "underscores", "hyphens"} {
+				for _, want := range []string{"ASCII letters", "digits", "underscores", "hyphens", "dots"} {
 					if !strings.Contains(msg, want) {
 						t.Errorf("error got %q; want mention of %q", msg, want)
 					}
@@ -155,9 +158,11 @@ func TestSafeAppNamesReachGeneratorUnchanged(t *testing.T) {
 		{"capitalised", "swift-swiftui-ios", "ProbeApp"},
 		{"lowercase_underscore", "swift-swiftui-ios", "probe_app"},
 		{"digit_and_hyphen", "elixir-phoenix-liveview", "0-App_1"},
+		{"dotted_domain", "astro-content", "supercoding.org"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, log := fixture(t)
+			addStubSpecTools(t, s)
 			commands := map[string]string{
 				"create": `mkdir -p {{app}}; printf 'create %s\n' {{app}} >> "$LOG"`,
 				"build":  `printf 'build %s\n' {{app}} >> "$LOG"`,
@@ -181,6 +186,9 @@ func TestSafeAppNamesReachGeneratorUnchanged(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := "create " + tc.app + "\nbuild " + tc.app + "\ntest " + tc.app + "\nrun " + tc.app + "\n"
+			if tc.stack == "elixir-phoenix-liveview" {
+				want += "test spec/app_spec_test.exs\n"
+			}
 			if string(data) != want {
 				t.Fatalf("commands: got %q, want %q", string(data), want)
 			}
@@ -311,10 +319,21 @@ esac
 	}
 	log := filepath.Join(root, "commands")
 	env := append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "LOG="+log,
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com")
 	s := sys.NewWith(env, root)
 	s.Stdout, s.Stderr = io.Discard, io.Discard
 	return s, log
+}
+
+func addStubSpecTools(t *testing.T, s *sys.Session) {
+	t.Helper()
+	bin := filepath.Join(s.Cwd, "bin")
+	for _, name := range []string{"go", "gofmt", "cargo", "uv", "node", "xcodebuild", "php"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestGenerateIgnoresInheritedGitRepository(t *testing.T) {
@@ -339,6 +358,18 @@ func TestGenerateIgnoresInheritedGitRepository(t *testing.T) {
 	cmd = exec.Command("git", "-C", other, "rev-parse", "--verify", "HEAD")
 	if out, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("unexpected commit in other repository: %s", out)
+	}
+}
+
+func passGoSpecCheck(t *testing.T, bin string) {
+	t.Helper()
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncase \"$*\" in *\"-tags spec\"*) exit 0;; esac\nexec " + shellQuote(goBin) + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -427,6 +458,7 @@ func TestNamedCommands(t *testing.T) {
 	for _, missing := range append([]string{""}, names...) {
 		t.Run("missing="+missing, func(t *testing.T) {
 			s, log := fixture(t)
+			addStubSpecTools(t, s)
 			commands := map[string]string{
 				"create": `mkdir {{app}}; echo "create $PWD {{app}} {{app}}" >> "$LOG"`,
 				"build":  `echo "build $PWD" >> "$LOG"`,
@@ -469,10 +501,14 @@ func TestNamedCommands(t *testing.T) {
 			if err != nil || string(data) != want {
 				t.Fatalf("commands: %q %v; want %q", data, err, want)
 			}
-			for _, name := range []string{"Makefile", ".git"} {
-				if _, err := os.Stat(filepath.Join(path, name)); !os.IsNotExist(err) {
-					t.Errorf("unexpected %s: %v", name, err)
-				}
+			if _, err := os.Stat(filepath.Join(path, "Makefile")); !os.IsNotExist(err) {
+				t.Errorf("unexpected Makefile: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+				t.Errorf("missing .git: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(path, ".gitignore")); err != nil {
+				t.Errorf("missing .gitignore: %v", err)
 			}
 		})
 	}
@@ -488,6 +524,7 @@ func TestGenerateMenuPrefixSlash(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := fixture(t)
+			addStubSpecTools(t, s)
 			paths := make(chan string, 1)
 			prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
 				paths <- r.URL.Path
@@ -601,6 +638,7 @@ func TestCaptureScriptsGenerated(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := fixture(t)
+			addStubSpecTools(t, s)
 			var commands any
 			if tc.named {
 				commands = map[string]string{
@@ -894,6 +932,7 @@ func TestIOSScreenCommand(t *testing.T) {
 	}
 
 	s, _ := fixture(t)
+	addStubSpecTools(t, s)
 	prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"starting_points": []any{
@@ -1503,4 +1542,121 @@ fi
 			}
 		})
 	}
+}
+
+func TestAllStackNamingAndReadinessHelpers(t *testing.T) {
+	t.Run("derived names for dotted app", func(t *testing.T) {
+		if got := goModuleName("supercoding.org"); got != "supercoding.org" {
+			t.Errorf("goModuleName = %q", got)
+		}
+		if got := goModuleName("fulfillment"); got != "fulfillment" {
+			t.Errorf("goModuleName = %q", got)
+		}
+		if got := goModuleName("My_App.Org"); got != "my-app.org" {
+			t.Errorf("goModuleName = %q", got)
+		}
+		if got := cargoPackageName("supercoding.org"); got != "supercoding-org" {
+			t.Errorf("cargoPackageName = %q", got)
+		}
+		if got := cargoPackageName("my_app"); got != "my_app" {
+			t.Errorf("cargoPackageName = %q", got)
+		}
+		if got := elixirAppName("supercoding.org"); got != "supercoding_org" {
+			t.Errorf("elixirAppName = %q", got)
+		}
+		if got := npmPackageName("Supercoding.Org"); got != "supercoding.org" {
+			t.Errorf("npmPackageName = %q", got)
+		}
+		if got := pythonPackageName("supercoding.org"); got != "supercoding-org" {
+			t.Errorf("pythonPackageName = %q", got)
+		}
+		if got := swiftIdentifier("supercoding.org"); got != "SupercodingOrg" {
+			t.Errorf("swiftIdentifier = %q", got)
+		}
+		if got := swiftIdentifier("ProbeApp"); got != "ProbeApp" {
+			t.Errorf("swiftIdentifier = %q", got)
+		}
+		if got := expoSlug("supercoding.org"); got != "supercoding-org" {
+			t.Errorf("expoSlug = %q", got)
+		}
+		if got := expoSlug("my-app_1"); got != "my-app_1" {
+			t.Errorf("expoSlug = %q", got)
+		}
+	})
+
+	t.Run("expo normalizes dotted slug in app.json before subsequent commands", func(t *testing.T) {
+		s, _ := fixture(t)
+		addStubSpecTools(t, s)
+		createCmd := `mkdir -p {{app}} && printf '{"name":"{{app}}"}\n' > {{app}}/package.json && printf '{"expo":{"name":"{{app}}","slug":"{{app}}"}}\n' > {{app}}/app.json`
+		checkCmd := `(cd {{app}} && grep -q '"slug": "supercoding-org"' app.json)`
+		prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]any{"starting_points": []any{map[string]any{
+				"commands": []string{createCmd, checkCmd},
+			}}})
+		})
+		exit, appDir, err := Generate(s, "expo-react-native", "supercoding.org", "target", prefix)
+		if exit != 0 || err != nil {
+			t.Fatalf("Generate expo-react-native: exit=%d err=%v", exit, err)
+		}
+		raw, err := os.ReadFile(filepath.Join(appDir, "app.json"))
+		if err != nil || !strings.Contains(string(raw), `"slug": "supercoding-org"`) {
+			t.Fatalf("app.json = %q err=%v", string(raw), err)
+		}
+	})
+
+	t.Run("go-service replaces example.com/project, adds test, cleans stray binary and commits", func(t *testing.T) {
+		s, _ := fixture(t)
+		passGoSpecCheck(t, filepath.Join(s.Cwd, "bin"))
+		createCmd := `mkdir {{app}} && (cd {{app}} && go mod init example.com/project && printf 'package main\n\nimport (\n\t"log"\n\t"net/http"\n)\n\nfunc main() {\n\thttp.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })\n\tlog.Fatal(http.ListenAndServe("127.0.0.1:8080", nil))\n}\n' > main.go && printf '#!/bin/sh\nexit 0\n' > project && chmod +x project)`
+		prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]any{"starting_points": []any{map[string]any{
+				"commands": []string{createCmd, "(cd {{app}} && go build ./...)", "(cd {{app}} && go test ./...)"},
+			}}})
+		})
+		exit, appDir, err := Generate(s, "go-service", "supercoding.org", "target", prefix)
+		if exit != 0 || err != nil {
+			t.Fatalf("Generate go-service: exit=%d err=%v", exit, err)
+		}
+		goMod, err := os.ReadFile(filepath.Join(appDir, "go.mod"))
+		if err != nil || !strings.Contains(string(goMod), "module supercoding.org\n") || strings.Contains(string(goMod), "example.com/project") {
+			t.Fatalf("go.mod = %q err=%v", string(goMod), err)
+		}
+		if _, err := os.Stat(filepath.Join(appDir, "project")); !os.IsNotExist(err) {
+			t.Fatalf("stray project binary left in tree: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(appDir, "main_test.go")); err != nil {
+			t.Fatalf("missing main_test.go: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(appDir, ".gitignore")); err != nil {
+			t.Fatalf("missing .gitignore: %v", err)
+		}
+		countOut, err := exec.Command("git", "-C", appDir, "rev-list", "--count", "HEAD").CombinedOutput()
+		if err != nil || strings.TrimSpace(string(countOut)) != "1" {
+			t.Fatalf("commits = %q (%v)", string(countOut), err)
+		}
+		statusOut, err := exec.Command("git", "-C", appDir, "status", "--porcelain").CombinedOutput()
+		if err != nil || strings.TrimSpace(string(statusOut)) != "" {
+			t.Fatalf("dirty working tree: %q (%v)", string(statusOut), err)
+		}
+	})
+
+	t.Run("failing non-phoenix check stops before git init", func(t *testing.T) {
+		s, _ := fixture(t)
+		bin := filepath.Join(s.Cwd, "bin")
+		if err := os.WriteFile(filepath.Join(bin, "cargo"), []byte("#!/bin/sh\nif [ \"$1\" = test ]; then exit 1; fi\nmkdir -p \"$2\"\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]any{"starting_points": []any{map[string]any{
+				"commands": []string{"cargo new {{app}} --bin"},
+			}}})
+		})
+		exit, appDir, err := Generate(s, "rust-cli", "broken", "target", prefix)
+		if exit != 1 || appDir != "" || err == nil {
+			t.Fatalf("got exit=%d path=%q err=%v; want failure", exit, appDir, err)
+		}
+		if _, statErr := os.Stat(filepath.Join(s.Cwd, "target", "broken", ".git")); !os.IsNotExist(statErr) {
+			t.Fatalf("failed check initialized git: %v", statErr)
+		}
+	})
 }

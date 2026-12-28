@@ -924,6 +924,58 @@ esac`)
 			_, _ = io.WriteString(rw, `{"starting_points":[{"commands":["mix phx.new {{app}} --database postgres --install","cd {{app}}","mix deps.get"]}]}`)
 		})
 		return
+	case "a menu server with an unnamed go-service recipe with run_ready":
+		goBin, err := exec.LookPath("go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.writeProgram("go", `case "$*" in *"-tags spec"*) exit 0;; esac
+exec `+shellQuote(goBin)+` "$@"`)
+		w.readyPort = freeLoopbackPort(t)
+		addr := fmt.Sprintf("127.0.0.1:%d", w.readyPort)
+		w.setMenuServer(func(rw http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/go-service.json" {
+				rw.WriteHeader(404)
+				return
+			}
+			create := `mkdir {{app}} && (cd {{app}} && go mod init example.com/project && printf 'package main\n\nimport (\n\t"log"\n\t"net/http"\n)\n\nfunc main() {\n\thttp.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })\n\tlog.Fatal(http.ListenAndServe("127.0.0.1:8080", nil))\n}\n' > main.go && printf '#!/bin/sh\nexit 0\n' > project && chmod +x project)`
+			runCmd := fmt.Sprintf("(cd {{app}} && KOGEN_SPEC_READY_ADDR=%s KOGEN_SPEC_READY_BODY=ok %s -test.run=^$)", addr, shellQuote(specSelfExec))
+			doc := map[string]any{
+				"starting_points": []any{
+					map[string]any{
+						"commands":  []string{create, "(cd {{app}} && go build ./...)", "(cd {{app}} && go test ./...)", runCmd},
+						"run_ready": map[string]string{"url": "http://" + addr + "/", "body": "ok"},
+					},
+				},
+			}
+			_ = json.NewEncoder(rw).Encode(doc)
+		})
+		return
+	case `the generated go-service app has module "supercoding.org", gitignore, passing checks, no stray binary, closed port, and 1 Git commit`:
+		goMod, err := os.ReadFile(filepath.Join(w.genAppPath, "go.mod"))
+		if err != nil || !strings.Contains(string(goMod), "module supercoding.org\n") {
+			t.Fatalf("%s: go.mod = %q (%v)", ctx, string(goMod), err)
+		}
+		for _, rel := range []string{".gitignore", "main_test.go", "spec/check.sh"} {
+			if _, err := os.Stat(filepath.Join(w.genAppPath, filepath.FromSlash(rel))); err != nil {
+				t.Fatalf("%s: missing %s: %v", ctx, rel, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(w.genAppPath, "project")); !os.IsNotExist(err) {
+			t.Fatalf("%s: stray binary present", ctx)
+		}
+		if conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", w.readyPort), 200*time.Millisecond); dialErr == nil {
+			conn.Close()
+			t.Fatalf("%s: server port still open", ctx)
+		}
+		cmd := exec.Command("git", "rev-list", "--count", "HEAD")
+		cmd.Dir = w.genAppPath
+		cmd.Env = w.env
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.TrimSpace(string(out)) != "1" {
+			t.Fatalf("%s: expected 1 commit, got %q (%v)", ctx, string(out), err)
+		}
+		return
 	case "the generated Phoenix app has Makefile, PGHOST and PGPORT rewrites, ran format, compile, and test, and has 1 Git commit":
 		if _, err := os.Stat(filepath.Join(w.genAppPath, "Makefile")); err != nil {
 			t.Fatalf("%s: missing Makefile: %v", ctx, err)
@@ -1279,7 +1331,13 @@ for a in "$@"; do printf '%s\n' "$a" >> "$app/flags.txt"; done`)
 		w.readyPort = freeLoopbackPort(t)
 		w.genTarget = filepath.Join(w.base, "target-"+app)
 		w.genAppPath = filepath.Join(w.genTarget, app)
-		w.runCLI(w.base, nil, "generate", "--menu", w.menuSrv.URL, "ready-ok", app, w.genTarget)
+		gitEnv := []string{
+			"GIT_AUTHOR_NAME=Spec",
+			"GIT_AUTHOR_EMAIL=spec@example.invalid",
+			"GIT_COMMITTER_NAME=Spec",
+			"GIT_COMMITTER_EMAIL=spec@example.invalid",
+		}
+		w.runCLI(w.base, gitEnv, "generate", "--menu", w.menuSrv.URL, "ready-ok", app, w.genTarget)
 		return
 	}
 	if rest, ok := strings.CutPrefix(text, `kogen-setup generate runs against an already occupied port for app "`); ok {

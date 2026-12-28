@@ -10,7 +10,7 @@
 
 ## Validation before side effects
 
-- Before fetching the menu or creating the target directory, `generate` refuses invalid stack names (`^[a-z][a-z0-9-]*$`), unsafe app names (`^[A-Za-z0-9][A-Za-z0-9_-]*$`), non-empty target directories, and non-positive `--starting-point` values with exit 2.
+- Before fetching the menu or creating the target directory, `generate` refuses invalid stack names (`^[a-z][a-z0-9-]*$`), unsafe app names (`^[A-Za-z0-9](?:[A-Za-z0-9_-]|\.[A-Za-z0-9_-])*$`), non-empty target directories, and non-positive `--starting-point` values with exit 2.
 - After fetching `<menu>/<stack>.json`, out-of-range `--starting-point` exits 2; missing commands, blank required named commands (`create`, `build`, `test`, `run`), unsupported `{{...}}` placeholders other than `{{app}}`, and malformed `run_ready` declarations exit 1 before creating the target directory or running any command.
 
 ## Recipes, flags, help, and readiness
@@ -19,11 +19,11 @@
 - **Unnamed command lists** run commands sequentially from `<target>`, handling `cd <dir>` directives in-process and requiring `<target>/<app>` to exist at the end.
 - **Extra flags** after `--` are shell-quoted individually and appended to `create` (named) or the first non-`cd ` command containing `{{app}}` (unnamed, else first command).
 - **`--generator-help`** runs `command_details` entries containing a standalone `help`, `--help`, or `-h` token and prints output to stderr without creating a target directory; if none exist, it prints a notice and exits 0.
-- **`run_ready`** (named recipes only) requires an HTTP literal-loopback URL with explicit port 1..65535 and a string body. It refuses an address already accepting connections, launches `run`, polls directly without following redirects until HTTP 200 matches `body` byte-for-byte, stops and reaps the service process group before exiting 0, and fails if `run` exits before readiness.
+- **`run_ready`** applies to both named recipes (on `run`) and unnamed command lists (on the last non-`cd` command), requiring an HTTP literal-loopback URL with explicit port 1..65535 and a string body. It refuses an address already accepting connections, launches the command, polls directly without following redirects until HTTP 200 matches `body` byte-for-byte, stops and reaps the process group and tracked descendants before exiting 0, and fails if the command exits before readiness. When `run_ready` is absent on a stack's dev-server launch command, built-in loopback readiness probes stop and reap the server cleanly once it answers HTTP 200 (go-service: with body `ok`); a command that exits 0 by itself under built-in readiness is a finished one-shot check.
 
 ## Starting spec
 
-- Once the starting point's commands succeed, `generate` writes a starting `spec/` with a README, one Gherkin scenario, an executable `check.sh` and one native test (`tests/spec.rs` for Rust) for `elixir-phoenix-liveview`, `go-service`, `go-cli`, `rust-cli`, `rust-service`, `python-fastapi`, `python-django`, `python-scripts-workers`, `typescript-react-vite-browser`, `typescript-next-node` and `astro-content`, and none for other stacks.
+- Once the starting point's commands succeed, `generate` derives valid module and package names from the app name (preserving dots where the stack allows them and mapping where it does not, replacing placeholder names such as `example.com/project`), writes a starting `spec/` with a README, one Gherkin scenario, an executable `check.sh` and starter test for all 16 curated stacks, ensures `.gitignore` ignores build and dependency outputs, cleans build outputs, runs the stack's checks, and initializes Git with one initial commit only after the checks succeed.
 
 ## Phoenix list-form flow
 

@@ -11,10 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/KogenAI/kogen-coordinator/git"
 	"github.com/KogenAI/kogen-loop/sys"
 )
 
@@ -104,7 +104,7 @@ func writeCaptureScripts(stack, app, root string) error {
 
 var placeholder = regexp.MustCompile(`{{.*?}}`)
 var stackName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-var appName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+var appName = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_-]|\.[A-Za-z0-9_-])*$`)
 var hostname = regexp.MustCompile(`(?m)^([\t ]*)hostname: "localhost",[\t ]*$`)
 
 func requireDirectory(path string) error {
@@ -258,7 +258,7 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		return 2, "", fmt.Errorf("unsupported stack: %s", stack)
 	}
 	if !appName.MatchString(app) {
-		return 2, "", fmt.Errorf("app name may contain only ASCII letters, digits, underscores and hyphens, and must start with a letter or digit")
+		return 2, "", fmt.Errorf("app name may contain only ASCII letters, digits, underscores, hyphens and dots, must start with a letter or digit, and must not end with or repeat dots")
 	}
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(s.Cwd, dir)
@@ -311,7 +311,7 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		return 1, "", fmt.Errorf("%s: missing commands", address)
 	}
 	var ready *runReady
-	if named && selected.RunReady != nil && string(selected.RunReady) != "null" {
+	if selected.RunReady != nil && string(selected.RunReady) != "null" {
 		ready, err = parseRunReady(selected.RunReady)
 		if err != nil {
 			return 1, "", err
@@ -327,10 +327,11 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		}
 	}
 	for i, command := range commands {
-		commands[i] = strings.ReplaceAll(command, "{{app}}", app)
-		if bad := placeholder.FindString(commands[i]); bad != "" {
+		substituted := prepareStackCommand(stack, app, command)
+		if bad := placeholder.FindString(substituted); bad != "" {
 			return 1, "", fmt.Errorf("unsupported placeholder: %s", bad)
 		}
+		commands[i] = substituted
 	}
 	if len(opts.ExtraFlags) > 0 {
 		var b strings.Builder
@@ -345,10 +346,39 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 		return 1, "", err
 	}
 	root := filepath.Join(dir, app)
+	origEnv := s.Env
+	runEnv := slices.Clone(origEnv)
+	if _, ok := s.LookupEnv("ASTRO_TELEMETRY_DISABLED"); !ok {
+		runEnv = append(runEnv, "ASTRO_TELEMETRY_DISABLED=1")
+	}
+	if _, ok := s.LookupEnv("NEXT_TELEMETRY_DISABLED"); !ok {
+		runEnv = append(runEnv, "NEXT_TELEMETRY_DISABLED=1")
+	}
+	if _, ok := s.LookupEnv("EXPO_NO_TELEMETRY"); !ok {
+		runEnv = append(runEnv, "EXPO_NO_TELEMETRY=1")
+	}
+	s.Env = runEnv
+	defer func() {
+		s.Env = origEnv
+	}()
 	run := func(command, cwd string) error {
 		s.Progress(command)
+		beforeGroups := s.Groups()
+		findRoot := func() int {
+			for _, g := range s.Groups() {
+				if !slices.Contains(beforeGroups, g) {
+					return g
+				}
+			}
+			return 0
+		}
+		tracker := startDescendantTracker(findRoot)
 		r, err := s.RunContext(s.Context(), command, cwd, sys.Options{KillGroupOnExit: true})
+		reapErr := tracker.stopAndReap(findRoot)
 		fmt.Fprint(s.Stderr, r.Output)
+		if err == nil {
+			err = reapErr
+		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", command, err)
 		}
@@ -369,8 +399,12 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 			if i == 0 {
 				cwd = dir
 			}
-			if i == 3 && ready != nil {
-				err = runUntilReady(s, command, cwd, ready)
+			stepReady := ready
+			if i == 3 && stepReady == nil {
+				stepReady = defaultRunReady(stack, command)
+			}
+			if i == 3 && stepReady != nil {
+				err = runUntilReady(s, command, cwd, stepReady)
 			} else {
 				err = run(command, cwd)
 			}
@@ -383,77 +417,99 @@ func GenerateWith(s *sys.Session, stack, app, dir, menu string, opts Options) (e
 				}
 			}
 		}
-		if err = requireDirectory(root); err != nil {
-			return 1, "", err
-		}
-		if err = writeCaptureScripts(stack, app, root); err != nil {
-			return 1, "", err
-		}
-		if err = writeSpec(stack, app, root); err != nil {
-			return 1, "", err
-		}
-		return 0, root, nil
-	}
-	cwd := dir
-	for _, command := range commands {
-		if strings.HasPrefix(command, "cd ") {
-			next := strings.TrimPrefix(command, "cd ")
-			if filepath.IsAbs(next) {
-				cwd = next
-			} else {
-				cwd = filepath.Join(cwd, next)
+	} else {
+		lastCmdIdx := -1
+		for i, command := range commands {
+			if !strings.HasPrefix(command, "cd ") {
+				lastCmdIdx = i
 			}
-			continue
 		}
-		if err = run(command, cwd); err != nil {
-			return 1, "", err
+		cwd := dir
+		for i, command := range commands {
+			if strings.HasPrefix(command, "cd ") {
+				next := strings.TrimPrefix(command, "cd ")
+				if filepath.IsAbs(next) {
+					cwd = next
+				} else {
+					cwd = filepath.Join(cwd, next)
+				}
+				continue
+			}
+			stepReady := ready
+			if i != lastCmdIdx {
+				stepReady = nil
+			} else if stepReady == nil {
+				stepReady = defaultRunReady(stack, command)
+			}
+			if stepReady != nil {
+				err = runUntilReady(s, command, cwd, stepReady)
+			} else {
+				err = run(command, cwd)
+			}
+			if err != nil {
+				return 1, "", err
+			}
+			if stack == "expo-react-native" {
+				if err = fixupExpoAppJSON(root, app); err != nil {
+					return 1, "", err
+				}
+			}
 		}
 	}
 	if err = requireDirectory(root); err != nil {
 		return 1, "", err
 	}
-	if err = writeCaptureScripts(stack, app, root); err != nil {
+	if err = fixupGeneratedProject(stack, app, root); err != nil {
+		return 1, "", err
+	}
+	if err = writeCaptureScripts(stack, stackTargetName(stack, app), root); err != nil {
 		return 1, "", err
 	}
 	if err = writeSpec(stack, app, root); err != nil {
 		return 1, "", err
 	}
-	if stack != "elixir-phoenix-liveview" {
-		return 0, root, nil
-	}
-	if err = os.WriteFile(filepath.Join(root, "Makefile"), []byte(makefile), 0o644); err != nil {
+	if err = ensureGitignore(stack, app, root); err != nil {
 		return 1, "", err
 	}
-	for _, env := range []string{"dev", "test"} {
-		name := filepath.Join(root, "config", env+".exs")
-		var data []byte
-		data, err = os.ReadFile(name)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				err = nil
+	if stack == "elixir-phoenix-liveview" && !named {
+		if err = os.WriteFile(filepath.Join(root, "Makefile"), []byte(makefile), 0o644); err != nil {
+			return 1, "", err
+		}
+		for _, env := range []string{"dev", "test"} {
+			name := filepath.Join(root, "config", env+".exs")
+			var data []byte
+			data, err = os.ReadFile(name)
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					err = nil
+					continue
+				}
+				return 1, "", err
+			}
+			text := string(data)
+			if !hostname.MatchString(text) {
 				continue
 			}
-			return 1, "", err
-		}
-		text := string(data)
-		if !hostname.MatchString(text) {
-			continue
-		}
-		text = hostname.ReplaceAllStringFunc(text, func(line string) string {
-			indent := line[:strings.Index(line, "hostname:")]
-			return indent + "hostname: System.get_env(\"PGHOST\", \"localhost\"),\n" + indent + "port: String.to_integer(System.get_env(\"PGPORT\", \"5432\")),"
-		})
-		if err = os.WriteFile(name, []byte(text), 0o644); err != nil {
-			return 1, "", err
+			text = hostname.ReplaceAllStringFunc(text, func(line string) string {
+				indent := line[:strings.Index(line, "hostname:")]
+				return indent + "hostname: System.get_env(\"PGHOST\", \"localhost\"),\n" + indent + "port: String.to_integer(System.get_env(\"PGPORT\", \"5432\")),"
+			})
+			if err = os.WriteFile(name, []byte(text), 0o644); err != nil {
+				return 1, "", err
+			}
 		}
 	}
-	for _, command := range []string{"make check", "git init", "git add -A", "git commit -m 'Initial Phoenix application'"} {
-		if strings.HasPrefix(command, "git ") {
-			command = git.UnsetPrefix() + command
-		}
-		if err = run(command, root); err != nil {
-			return 1, "", err
-		}
+	if err = cleanBuildOutputs(stack, app, root); err != nil {
+		return 1, "", err
+	}
+	if err = runStackChecks(run, stack, root, named); err != nil {
+		return 1, "", err
+	}
+	if err = cleanBuildOutputs(stack, app, root); err != nil {
+		return 1, "", err
+	}
+	if err = initGitRepo(run, stack, root); err != nil {
+		return 1, "", err
 	}
 	return 0, root, nil
 }
