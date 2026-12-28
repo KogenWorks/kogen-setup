@@ -21,6 +21,37 @@ import (
 	"github.com/KogenAI/kogen-loop/sys"
 )
 
+var initDefaultRouteModels = map[string]string{
+	project.ExecutorClaudeCode:  "claude-sonnet-5-6",
+	"anthropic":                 "claude-sonnet-5-6",
+	project.ExecutorAntigravity: "gemini-4-neon-xhigh",
+}
+
+func initDefaultModel(route string, catalogModels []string) string {
+	if model, ok := initDefaultRouteModels[route]; ok {
+		return model
+	}
+	if len(catalogModels) > 0 {
+		return catalogModels[0]
+	}
+	return ""
+}
+
+func initValidateModel(model string) error {
+	if model == "" {
+		return nil
+	}
+	if strings.TrimSpace(model) == "" {
+		return sys.Fail("provider", "invalid_model", "model name must not be empty; pass one model identifier such as claude-sonnet-5-6 or gemini-4-neon-xhigh.", 4)
+	}
+	for _, r := range model {
+		if r <= 0x20 || r == 0x7f {
+			return sys.Fail("provider", "invalid_model", "model name must not contain whitespace or control characters; pass one model identifier such as claude-sonnet-5-6 or gemini-4-neon-xhigh.", 4)
+		}
+	}
+	return nil
+}
+
 type initRoute struct{ name, model string }
 
 func (r initRoute) selected(s *sys.Session) {
@@ -28,18 +59,22 @@ func (r initRoute) selected(s *sys.Session) {
 }
 
 func initSelectRoute(s *sys.Session, home string) (initRoute, error) {
-	route, _, _, err := initSelectRouteTimed(s, home)
+	route, _, _, err := initSelectRouteTimed(s, home, "")
 	return route, err
 }
 
-func initSelectRouteTimed(s *sys.Session, home string) (initRoute, bool, int64, error) {
-	// agy manages its own login. An installation alone must never select it
-	// or turn a single saved route into an interactive choice.
+func initSelectRouteTimed(s *sys.Session, home, modelOverride string) (initRoute, bool, int64, error) {
+	applyOverride := func(r initRoute) initRoute {
+		if modelOverride != "" {
+			r.model = modelOverride
+		}
+		return r
+	}
 	if s.Getenv("KOGEN_INIT_ROUTE") == project.ExecutorAntigravity {
 		if _, err := exec.LookPath("agy"); err != nil {
 			return initRoute{}, false, 0, sys.Fail("provider", "selection_required", "KOGEN_INIT_ROUTE=antigravity requires agy on PATH", 4)
 		}
-		route := initRoute{project.ExecutorAntigravity, "gemini-4-neon"}
+		route := applyOverride(initRoute{project.ExecutorAntigravity, initDefaultModel(project.ExecutorAntigravity, nil)})
 		route.selected(s)
 		return route, false, 0, nil
 	}
@@ -50,14 +85,14 @@ func initSelectRouteTimed(s *sys.Session, home string) (initRoute, bool, int64, 
 		}
 		if provider.RequireLogin(home, []provider.Role{{Provider: p.Name}}) == nil {
 			model := ""
-			if len(p.Models) > 0 {
-				model = p.Models[0]
+			if p.Name != "chatgpt" {
+				model = initDefaultModel(p.Name, p.Models)
 			}
-			routes = append(routes, initRoute{p.Name, model})
+			routes = append(routes, applyOverride(initRoute{p.Name, model}))
 		}
 	}
 	if _, ok := provider.ClaudeCodeToken(home); ok {
-		routes = append(routes, initRoute{"claude-code", "claude-sonnet-5-5"})
+		routes = append(routes, applyOverride(initRoute{project.ExecutorClaudeCode, initDefaultModel(project.ExecutorClaudeCode, nil)}))
 	}
 	if len(routes) == 0 {
 		for _, line := range provider.Status(home) {
@@ -117,6 +152,9 @@ func (r initRoute) models() map[string]project.Role {
 	if r.name == "chatgpt" {
 		for k, v := range models {
 			v.Provider = r.name
+			if r.model != "" {
+				v.Model = r.model
+			}
 			models[k] = v
 		}
 		return models

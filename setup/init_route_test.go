@@ -2,11 +2,13 @@ package setup
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/KogenAI/kogen-coordinator/project"
@@ -36,7 +38,7 @@ func TestInitSelectedRoutePersistsModelsAndTracksThem(t *testing.T) {
 		role        project.Role
 		buildEffort string
 	}{
-		{"claude-code", project.Role{Executor: project.ExecutorClaudeCode, Model: "claude-sonnet-5-5", Effort: "high"}, "medium"},
+		{"claude-code", project.Role{Executor: project.ExecutorClaudeCode, Model: "claude-sonnet-5-6", Effort: "high"}, "medium"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,7 +105,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 test -n "$sid" || exit 64
-printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","model":"claude-sonnet-5-5","permissionMode":"bypassPermissions","apiKeySource":"none","mcp_servers":[],"claude_code_version":"` + claudecode.Version + `","uuid":"00000000-0000-4000-8000-000000000001"}\n' "$PWD" "$sid"
+printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s","model":"claude-sonnet-5-6","permissionMode":"bypassPermissions","apiKeySource":"none","mcp_servers":[],"claude_code_version":"` + claudecode.Version + `","uuid":"00000000-0000-4000-8000-000000000001"}\n' "$PWD" "$sid"
 printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"session_id":"%s","result":"fixture","terminal_reason":"completed","stop_reason":"end_turn","permission_denials":[],"structured_output":{"setup":[],"fix":[],"checks":[],"protect":[]}}\n' "$sid"
 `
 	if err := os.WriteFile(p, []byte(stub), 0700); err != nil {
@@ -316,4 +318,132 @@ func TestInitExternalUsageMap(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInitCurrentDefaultModelsAndOverride(t *testing.T) {
+	t.Run("anthropic defaults to claude-sonnet-5-6", func(t *testing.T) {
+		f := initNewFx(t, false)
+		creds := filepath.Join(f.home, ".kogen", "credentials")
+		if err := os.MkdirAll(creds, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(creds, "anthropic.json"), []byte(`{"provider":"anthropic","api_key":"fixture"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s := sys.NewWith(append(f.env, "KOGEN_INIT_ROUTE=anthropic"), f.repo)
+		s.Stdout, s.Stderr = f.out, f.err
+		route, err := initSelectRoute(s, f.home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if route.name != "anthropic" || route.model != "claude-sonnet-5-6" {
+			t.Fatalf("got %+v, want anthropic/claude-sonnet-5-6", route)
+		}
+		models := route.models()
+		for _, roleName := range project.ModelRoles {
+			wantEffort := "high"
+			if roleName == "build" {
+				wantEffort = "medium"
+			}
+			want := project.Role{Provider: "anthropic", Model: "claude-sonnet-5-6", Effort: wantEffort}
+			if got := models[roleName]; got != want {
+				t.Errorf("%s = %+v, want %+v", roleName, got, want)
+			}
+		}
+	})
+
+	t.Run("explicit model override applies across roles on committed repo", func(t *testing.T) {
+		f := initNewFx(t, true, initNothing())
+		f.write("README.md", "fixture\n")
+		f.commitAll("first")
+		s := sys.NewWith(f.env, f.repo)
+		s.Stdout, s.Stderr = f.out, f.err
+		code, err := Init(context.Background(), s, InitInput{Client: provider.NewClient("test"), Tools: f.tools, Home: f.home, Model: "custom-model-1"})
+		if code != 0 || err != nil {
+			t.Fatalf("exit=%d err=%v", code, err)
+		}
+		lineup, err := project.LoadModels(f.repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, roleName := range project.ModelRoles {
+			if got := lineup.Roles[roleName].Model; got != "custom-model-1" {
+				t.Errorf("%s model = %q, want custom-model-1", roleName, got)
+			}
+		}
+	})
+
+	t.Run("invalid model refused without touching repo", func(t *testing.T) {
+		f := initNewFx(t, true, initNothing())
+		f.write("README.md", "fixture\n")
+		f.commitAll("first")
+		head := f.head()
+		s := sys.NewWith(f.env, f.repo)
+		s.Stdout, s.Stderr = f.out, f.err
+		code, err := Init(context.Background(), s, InitInput{Client: provider.NewClient("test"), Tools: f.tools, Home: f.home, Model: "bad model"})
+		se, ok := sys.AsError(err)
+		if !ok || code != 4 || se.Class != "provider" || se.Reason != "invalid_model" {
+			t.Fatalf("got code=%d err=%v", code, err)
+		}
+		if f.head() != head || f.exists(".kogen") || len(f.requests()) != 0 {
+			t.Fatal("invalid model changed repo or called provider")
+		}
+	})
+
+	t.Run("explicit model on already initialized repo refuses non-zero", func(t *testing.T) {
+		f := initNewFx(t, true)
+		f.write(project.ConfigPath, "version: 1\ncommands:\n  setup: []\n  fix: []\n  checks: []\n  acceptance:\n    run: 'true'\n    steps_dir: features/steps\nprotect: []\n")
+		f.write(project.ModelsPath, project.ModelsTemplate())
+		f.commitAll("init")
+		s := sys.NewWith(f.env, f.repo)
+		s.Stdout, s.Stderr = f.out, f.err
+		code, err := Init(context.Background(), s, InitInput{Client: provider.NewClient("test"), Tools: f.tools, Home: f.home, Model: "claude-sonnet-5-6"})
+		se, ok := sys.AsError(err)
+		if !ok || code != 3 || se.Class != "environment" || se.Reason != "already_initialized" || strings.Contains(se.Detail, "\n") {
+			t.Fatalf("got code=%d err=%v", code, err)
+		}
+	})
+
+	t.Run("existing models file refuses a model override", func(t *testing.T) {
+		f := initNewFx(t, false)
+		f.write(project.ModelsPath, project.ModelsTemplate())
+		f.commitAll("models")
+		head := f.head()
+		s := sys.NewWith(f.env, f.repo)
+		s.Stdout, s.Stderr = f.out, f.err
+		code, err := Init(context.Background(), s, InitInput{Client: provider.NewClient("test"), Tools: f.tools, Home: f.home, Model: "claude-sonnet-5-6"})
+		se, ok := sys.AsError(err)
+		if !ok || code != 3 || se.Reason != "already_initialized" || f.head() != head || f.exists(project.ConfigPath) {
+			t.Fatalf("got code=%d err=%v", code, err)
+		}
+	})
+
+	t.Run("leftover config with null acceptance refuses without committing", func(t *testing.T) {
+		f := initNewFx(t, true, initNothing())
+		f.write("README.md", "seed\n")
+		f.commitAll("seed")
+		head := f.head()
+		f.write(project.ConfigPath, project.Template())
+		f.write(project.ModelsPath, project.ModelsTemplate())
+		f.write(".gitignore", ".kogen/local/\n")
+		record, err := json.Marshal(initRecovery{Files: map[string][]byte{
+			project.ConfigPath: []byte(project.Template()),
+			project.ModelsPath: []byte(project.ModelsTemplate()),
+			".gitignore":       []byte(".kogen/local/\n"),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(initRecoveryPath, string(record))
+		e := f.wantError("environment", "acceptance_unavailable", 3)
+		if strings.Contains(e.Detail, "\n") || !strings.Contains(e.Detail, initRecoveryPath) || f.head() != head {
+			t.Fatalf("err=%+v head=%s want=%s", e, f.head(), head)
+		}
+		for _, p := range []string{project.ConfigPath, project.ModelsPath, ".gitignore", initRecoveryPath} {
+			if err := os.Remove(filepath.Join(f.repo, p)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.mustRun()
+	})
 }

@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const usageLine = "usage: kogen-setup <checkout>\n"
+const usageLine = "usage: kogen-setup [--model <model>] <checkout>\n"
 
 var commandPath string
 
@@ -123,7 +123,7 @@ func TestUsageWithoutExactlyOneCheckout(t *testing.T) {
 			if got.stderr != usageLine {
 				t.Errorf("stderr = %q, want %q", got.stderr, usageLine)
 			}
-			want := `{"exit":2,"configuration":null,"error":"usage: kogen-setup <checkout>"}` + "\n"
+			want := `{"exit":2,"configuration":null,"error":"usage: kogen-setup [--model <model>] <checkout>"}` + "\n"
 			if got.stdout != want {
 				t.Errorf("stdout = %q, want %q", got.stdout, want)
 			}
@@ -565,4 +565,78 @@ func TestGenerateInvalidStartingPoint(t *testing.T) {
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Errorf("target created: %v", err)
 	}
+}
+
+func TestInitModelFlagCLI(t *testing.T) {
+	parent := t.TempDir()
+	home := t.TempDir()
+	installFakeKogen(t, filepath.Join(home, ".local", "lib", "kogen"))
+	binDir := minimalBinDir(t)
+	agyStub := "#!/bin/sh\n[ \"$1\" = --version ] && echo 1.6.4 && exit 0\ncase \"$*\" in *\"--model gemini-4-neon-high\"*) ;; *) exit 62;; esac\nIFS= read -r _ || true\nprintf '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"conversation_id\":\"c\",\"structured_output\":{\"setup\":[],\"fix\":[],\"checks\":[],\"protect\":[]}}}\\n'\n"
+	if err := os.WriteFile(filepath.Join(binDir, "agy"), []byte(agyStub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(parent, "repo")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, repo, "init", "-q")
+	runGit(t, repo, "config", "user.name", "Test")
+	runGit(t, repo, "config", "user.email", "test@example.com")
+	runGit(t, repo, "config", "commit.gpgsign", "false")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-qm", "seed")
+
+	t.Run("empty model flag fails exit 2 with one sentence", func(t *testing.T) {
+		got := runCommandWithEnv(t, isolatedEnv(t, home, parent, binDir), "--model", "", repo)
+		if got.exit != 2 {
+			t.Fatalf("exit=%d want 2 stderr=%q", got.exit, got.stderr)
+		}
+		if lines := strings.Split(strings.TrimSpace(got.stderr), "\n"); len(lines) != 1 {
+			t.Fatalf("stderr not one line: %q", got.stderr)
+		}
+		r := decodeOne(t, got.stdout)
+		if *r.Exit != 2 || !isNull(r.keys["configuration"]) || r.Error == nil {
+			t.Fatalf("unexpected JSON: %s", got.stdout)
+		}
+	})
+
+	t.Run("unknown flag fails exit 2 with one sentence", func(t *testing.T) {
+		got := runCommandWithEnv(t, isolatedEnv(t, home, parent, binDir), "--unknown", repo)
+		if got.exit != 2 {
+			t.Fatalf("exit=%d want 2 stderr=%q", got.exit, got.stderr)
+		}
+		if lines := strings.Split(strings.TrimSpace(got.stderr), "\n"); len(lines) != 1 {
+			t.Fatalf("stderr not one line: %q", got.stderr)
+		}
+		r := decodeOne(t, got.stdout)
+		if *r.Exit != 2 || !isNull(r.keys["configuration"]) || r.Error == nil {
+			t.Fatalf("unexpected JSON: %s", got.stdout)
+		}
+	})
+
+	t.Run("explicit model flag writes chosen model and refuses repeat", func(t *testing.T) {
+		env := isolatedEnv(t, home, parent, binDir, "KOGEN_INIT_ROUTE=antigravity")
+		got := runCommandWithEnv(t, env, "--model", "gemini-4-neon-high", repo)
+		if got.exit != 0 {
+			t.Fatalf("exit=%d want 0 stdout=%q stderr=%q", got.exit, got.stdout, got.stderr)
+		}
+		models, err := os.ReadFile(filepath.Join(repo, ".kogen", "models.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(models), "executor: antigravity\n    model: gemini-4-neon-high\n") {
+			t.Fatalf("models.yaml:\n%s", models)
+		}
+		repeat := runCommandWithEnv(t, env, "--model", "gemini-4-neon-high", repo)
+		if repeat.exit != 3 {
+			t.Fatalf("repeat exit=%d want 3 stderr=%q", repeat.exit, repeat.stderr)
+		}
+		if lines := strings.Split(strings.TrimSpace(repeat.stderr), "\n"); len(lines) != 1 {
+			t.Fatalf("repeat stderr not one line: %q", repeat.stderr)
+		}
+	})
 }

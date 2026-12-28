@@ -22,11 +22,15 @@ Build this repository's setup command and run it on a checkout without an assemb
 
 ```sh
 go build -o kogen-setup ./cmd/kogen-setup
-./kogen-setup /path/to/checkout
+./kogen-setup [--model <model>] /path/to/checkout
 ```
 
 The command uses the caller's environment and home, including `KOGEN_NODE`,
-`KOGEN_QUINT`, and `KOGEN_CUCUMBER`. Its stdout is one JSON object: `exit` is
+`KOGEN_QUINT`, and `KOGEN_CUCUMBER`, and resolves installed Kogen tools when
+those variables are unset. Pass `--model <model>` to override the route's
+default model (`claude-sonnet-5-6` for `claude-code` and `anthropic`,
+`gemini-4-neon-xhigh` for `antigravity`, and `project.DefaultModels()` for
+`chatgpt`). Its stdout is one JSON object: `exit` is
 Init's integer exit code; `configuration` is null if no valid configuration exists,
 or an object with `path` (`.kogen/project.yaml`) and `content` (the exact UTF-8
 YAML read after Init); and `error` is null on success or the error string on
@@ -37,7 +41,7 @@ any error go to stderr, an error with its indented detail lines. Existing valid 
 
 With a signed-in `agy` on PATH, run `KOGEN_INIT_ROUTE=antigravity kogen init`
 or `KOGEN_INIT_ROUTE=antigravity ./kogen-setup /path/to/checkout`.
-This opt-in uses Gemini 4 Neon for discovery and writes Antigravity for Shape,
+This opt-in uses Gemini 4 Neon (`gemini-4-neon-xhigh`) for discovery and writes Antigravity for Shape,
 Build and Review when creating a new lineup. Existing lineups are preserved.
 Setup leaves the default route selection unchanged. If the requested executor
 is unavailable or fails, Setup stops without switching providers.

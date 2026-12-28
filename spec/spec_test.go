@@ -1060,6 +1060,11 @@ exec `+shellQuote(goBin)+` "$@"`)
 		w.env = envWith(w.env, "KOGEN_INIT_ROUTE="+val)
 		return
 	}
+	if rest, ok := strings.CutPrefix(text, `the standalone kogen-setup CLI runs with "--model" "`); ok {
+		modelVal := strings.TrimSuffix(rest, `" on the repository`)
+		w.runCLI(w.base, nil, "--model", modelVal, w.repo)
+		return
+	}
 	if rest, ok := strings.CutPrefix(text, `Init exits with code `); ok {
 		want, err := strconv.Atoi(rest)
 		if err != nil {

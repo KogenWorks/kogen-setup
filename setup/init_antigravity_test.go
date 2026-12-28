@@ -42,7 +42,7 @@ set -eu
 [ "$1" != --version ] || { echo 1.5.30; exit 0; }
 [ ! -e .git ] && [ ! -e README.md ] || exit 61
 case "$*" in
-  *"--model gemini-4-neon --effort high"*"--dangerously-skip-permissions --settings"*) ;;
+  *"--model gemini-4-neon-xhigh --effort high"*"--dangerously-skip-permissions --settings"*) ;;
   *) exit 62;;
 esac
 IFS= read -r prompt
@@ -70,7 +70,7 @@ esac`)
 		if name == "build" {
 			effort = "medium"
 		}
-		want := project.Role{Executor: project.ExecutorAntigravity, Model: "gemini-4-neon", Effort: effort}
+		want := project.Role{Executor: project.ExecutorAntigravity, Model: "gemini-4-neon-xhigh", Effort: effort}
 		if got := lineup.Roles[name]; got != want {
 			t.Errorf("%s: got %+v want %+v", name, got, want)
 		}

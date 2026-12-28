@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/KogenAI/kogen-coordinator/git"
@@ -30,6 +32,19 @@ type result struct {
 	Error         *string        `json:"error"`
 }
 
+const initUsage = "usage: kogen-setup [--model <model>] <checkout>"
+
+func exitInitUsage(message string) {
+	fmt.Fprintln(os.Stderr, message)
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(result{Exit: 2, Error: &message}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(2)
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == claudecode.HookSubcommand {
 		os.Exit(claudecode.RunHook(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
@@ -39,24 +54,33 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "generate" {
 		os.Exit(runGenerate(os.Args[2:]))
 	}
-	if len(os.Args) != 2 {
-		message := "usage: kogen-setup <checkout>"
-		fmt.Fprintln(os.Stderr, message)
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(result{Exit: 2, Error: &message}); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	flags := flag.NewFlagSet("kogen-setup", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	model := flags.String("model", "", "model identifier")
+	if err := flags.Parse(os.Args[1:]); err != nil {
+		exitInitUsage(err.Error() + "; " + initUsage)
+	}
+	modelSet := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "model" {
+			modelSet = true
 		}
-		os.Exit(2)
+	})
+	if modelSet && strings.TrimSpace(*model) == "" {
+		exitInitUsage("model must not be empty; " + initUsage)
+	}
+	rest := flags.Args()
+	if len(rest) != 1 {
+		exitInitUsage(initUsage)
 	}
 	env := os.Environ()
-	s := sys.NewWith(env, os.Args[1])
+	s := sys.NewWith(env, rest[0])
 	s.Stdout, s.Stderr = os.Stderr, os.Stderr
 	exit, err := setup.Init(s.Context(), s, setup.InitInput{
 		Client:       provider.NewClient("dev"),
 		Tools:        verify.Tools{Node: os.Getenv("KOGEN_NODE"), Quint: os.Getenv("KOGEN_QUINT"), Cucumber: os.Getenv("KOGEN_CUCUMBER")},
 		KogenVersion: "dev",
+		Model:        *model,
 	})
 	r := result{Exit: exit}
 	if err != nil {

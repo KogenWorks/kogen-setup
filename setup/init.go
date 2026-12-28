@@ -94,6 +94,7 @@ type InitInput struct {
 	Home string
 	// KogenVersion is written to run_start.kogen_version in the run record.
 	KogenVersion string
+	Model        string
 }
 
 // Init is `kogen init` in the Git repository containing the session's working directory
@@ -121,6 +122,9 @@ func initExit(err error) int {
 }
 
 func initRun(ctx context.Context, s *sys.Session, in InitInput) error {
+	if err := initValidateModel(in.Model); err != nil {
+		return err
+	}
 	repo, err := git.Open(s.Cwd, s.Env)
 	if err != nil {
 		return err
@@ -133,6 +137,9 @@ func initRun(ctx context.Context, s *sys.Session, in InitInput) error {
 	head := repo.Head()
 	if head != "" {
 		if _, ok := repo.Show(head, project.ConfigPath); ok {
+			if in.Model != "" {
+				return sys.Fail("environment", "already_initialized", "Kogen is already initialized in "+root+"; edit "+project.ModelsPath+" to change the model.", 3)
+			}
 			cfg, err := project.LoadConfig(root)
 			if err != nil {
 				return err
@@ -172,6 +179,9 @@ func initRun(ctx context.Context, s *sys.Session, in InitInput) error {
 		if _, err := project.LoadConfig(root); err != nil {
 			return err
 		}
+	}
+	if modelsExist && in.Model != "" {
+		return sys.Fail("environment", "already_initialized", "--model cannot change the existing "+project.ModelsPath+"; edit that file or rerun kogen init without --model.", 3)
 	}
 	writes := []string{project.ConfigPath, ".gitignore"}
 	if !modelsExist {
@@ -225,6 +235,18 @@ func initRun(ctx context.Context, s *sys.Session, in InitInput) error {
 		return sys.Fail("environment", "no_commits",
 			fmt.Sprintf("%d file(s) are not committed yet (%s); commit them first (git add -A && git commit -m \"Initial commit\"), then run kogen init", len(uncommitted), initPathList(uncommitted)), 3)
 	case head == "":
+		modelsContent := project.ModelsTemplate()
+		if in.Model != "" || s.Getenv("KOGEN_INIT_ROUTE") != "" {
+			home := in.Home
+			if home == "" {
+				home = s.Getenv("HOME")
+			}
+			route, _, _, routeErr := initSelectRouteTimed(s, home, in.Model)
+			if routeErr != nil {
+				return routeErr
+			}
+			modelsContent = initRenderModels(route)
+		}
 		var res initResult
 		scratch := sys.TmpPath("kogen-init-empty")
 		if err := os.MkdirAll(scratch, 0o755); err != nil {
@@ -235,7 +257,7 @@ func initRun(ctx context.Context, s *sys.Session, in InitInput) error {
 			return err
 		}
 		cfg := &project.Config{Acceptance: res.acceptance}
-		files := map[string]string{project.ModelsPath: project.ModelsTemplate()}
+		files := map[string]string{project.ModelsPath: modelsContent}
 		commitPaths := []string{project.ConfigPath, project.ModelsPath, ".gitignore"}
 		if res.bridgeFile {
 			files[initStepsReadmePath] = initStepsReadme
@@ -260,8 +282,12 @@ func initRun(ctx context.Context, s *sys.Session, in InitInput) error {
 // initCommitLeftover is SET-3: a configuration a failed init commit left behind is committed
 // as it is.
 func initCommitLeftover(s *sys.Session, repo *git.Repo, root, head string, dirty []string, tools verify.Tools) error {
-	if _, err := project.LoadConfig(root); err != nil {
+	cfg, err := project.LoadConfig(root)
+	if err != nil {
 		return err
+	}
+	if cfg.Acceptance == nil || cfg.Acceptance.Run == "" || cfg.Acceptance.StepsDir == "" {
+		return initAcceptanceError("leftover configuration lacks an acceptance runner; discard the uncommitted setup files that git status shows, delete "+initRecoveryPath+" if present, then rerun kogen init.", "")
 	}
 	if _, err := project.LoadModels(root); err != nil {
 		return err
@@ -273,10 +299,6 @@ func initCommitLeftover(s *sys.Session, repo *git.Repo, root, head string, dirty
 	}
 	s.Puts("Initialized Kogen in " + root)
 	s.Puts("Commit: " + sha + " Add Kogen configuration")
-	cfg, err := project.LoadConfig(root)
-	if err != nil {
-		return err
-	}
 	if err := initAcceptedNotes(s, repo, cfg, tools); err != nil {
 		return err
 	}
@@ -358,7 +380,7 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 	if home == "" {
 		home = s.Getenv("HOME")
 	}
-	route, waited, waitMS, err := initSelectRouteTimed(s, home)
+	route, waited, waitMS, err := initSelectRouteTimed(s, home, in.Model)
 	if err != nil {
 		return err
 	}

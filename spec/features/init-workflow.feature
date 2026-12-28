@@ -27,6 +27,15 @@ Feature: Init workflow, preconditions, recovery ownership, and standalone CLI
     Then the CLI exits with code 2
     And the CLI JSON reports exit 2, null configuration, and error containing "usage:"
 
+  Scenario: Standalone CLI accepts --model and writes current default models
+    Given an empty Git repository with identity
+    When the standalone kogen-setup CLI runs with "--model" "claude-sonnet-5-6" on the repository
+    Then the CLI exits with code 0
+    And file ".kogen/models.yaml" contains "model: claude-sonnet-5-6"
+    When the standalone kogen-setup CLI runs with "--model" "claude-sonnet-5-6" on the repository
+    Then the CLI exits with code 3
+    And CLI stderr contains "already_initialized"
+
   Scenario: Init refuses non-Git directories, missing identity, and uncommitted files on an unborn branch
     Given a plain non-Git directory
     When setup Init runs
