@@ -32,7 +32,8 @@ func TestInitOmittedSetupRestoresBeforeConsumers(t *testing.T) {
 			f.commitAll("fixture")
 			log := filepath.Join(filepath.Dir(f.repo), "runner")
 			f.env = append(f.env, "RUNNER_LOG="+log)
-			f.program("node", clean+` || { echo dirty > "$RUNNER_LOG"; exit 1; }
+			f.program("node", `[ "$1" = --version ] && exit 0
+`+clean+` || { echo dirty > "$RUNNER_LOG"; exit 1; }
 echo clean > "$RUNNER_LOG"
 [ -n "$KOGEN_ACCEPTANCE_REPORT" ] && echo '{}' > "$KOGEN_ACCEPTANCE_REPORT"
 exit 0`)

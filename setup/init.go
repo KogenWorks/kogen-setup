@@ -129,6 +129,7 @@ func initRun(ctx context.Context, s *sys.Session, in InitInput) error {
 	if _, err := repo.RequireIdentity(); err != nil {
 		return err
 	}
+	in.Tools = initResolveTools(s, in)
 	head := repo.Head()
 	if head != "" {
 		if _, ok := repo.Show(head, project.ConfigPath); ok {
@@ -224,16 +225,32 @@ func initRun(ctx context.Context, s *sys.Session, in InitInput) error {
 		return sys.Fail("environment", "no_commits",
 			fmt.Sprintf("%d file(s) are not committed yet (%s); commit them first (git add -A && git commit -m \"Initial commit\"), then run kogen init", len(uncommitted), initPathList(uncommitted)), 3)
 	case head == "":
-		if err := initWriteFiles(repo, root, "", project.Template(), map[string]string{project.ModelsPath: project.ModelsTemplate()}); err != nil {
+		var res initResult
+		scratch := sys.TmpPath("kogen-init-empty")
+		if err := os.MkdirAll(scratch, 0o755); err != nil {
 			return err
 		}
-		sha, err := initCommit(s, repo, []string{project.ConfigPath, project.ModelsPath, ".gitignore"}, "")
+		defer os.RemoveAll(scratch)
+		if err := initAddBridge(ctx, s, in, root, scratch, &res); err != nil {
+			return err
+		}
+		cfg := &project.Config{Acceptance: res.acceptance}
+		files := map[string]string{project.ModelsPath: project.ModelsTemplate()}
+		commitPaths := []string{project.ConfigPath, project.ModelsPath, ".gitignore"}
+		if res.bridgeFile {
+			files[initStepsReadmePath] = initStepsReadme
+			commitPaths = append(commitPaths, initStepsReadmePath)
+		}
+		if err := initWriteFiles(repo, root, "", project.RenderConfig(cfg), files); err != nil {
+			return err
+		}
+		sha, err := initCommit(s, repo, commitPaths, "")
 		if err != nil {
 			return err
 		}
 		s.Puts("Initialized Kogen in " + root)
+		s.Puts("Acceptance: " + res.how)
 		s.Puts("Commit: " + sha + " Initial commit (the first commit of this repository)")
-		s.Puts(initNextAcceptance)
 		s.Puts(initNextChecks)
 		return nil
 	}
@@ -348,6 +365,15 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 	if err := s.Err(); err != nil {
 		return err
 	}
+	tracked, manifests, err := initTrackedManifests(repo, head)
+	if err != nil {
+		return err
+	}
+	detected := project.Detect(manifests, tracked)
+	spec := initDiscoverSpec(repo, head, tracked, manifests)
+	if err := initPreflightAcceptance(ctx, s, in.Tools, root, detected.Runner, spec.bindings); err != nil {
+		return err
+	}
 	if err := initEnsureExclude(repo, initIgnore); err != nil {
 		return err
 	}
@@ -402,10 +428,6 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 		})
 	}
 	s.Progress("kogen: detecting the project's commands")
-	tracked, manifests, err := initTrackedManifests(repo, head)
-	if err != nil {
-		return err
-	}
 	sources := map[string]string{}
 	for _, p := range tracked {
 		if slices.Contains(initSources, p) || initWorkflowRE.MatchString(p) {
@@ -414,8 +436,6 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 			}
 		}
 	}
-	detected := project.Detect(manifests, tracked)
-	spec := initDiscoverSpec(repo, head, tracked, manifests)
 	quintAvailable := initQuintAvailable(in.Tools)
 	detected.Checks = append(detected.Checks, spec.checks(quintAvailable, detected.Checks)...)
 	stage = "ask"
@@ -439,6 +459,9 @@ func initConfigure(ctx context.Context, s *sys.Session, in InitInput, repo *git.
 	res.filterProtect(candidates.Protect, manifests)
 
 	stage = "write"
+	if res.acceptance == nil || res.acceptance.Run == "" || res.acceptance.StepsDir == "" {
+		return initAcceptanceError("acceptance runner was not configured; install Kogen or set KOGEN_CUCUMBER, then rerun kogen init", "")
+	}
 	cfg := &project.Config{Setup: res.setup, Fix: res.fix, Checks: res.checks, Protect: res.protect, Acceptance: res.acceptance}
 	files := map[string]string{}
 	if !modelsExist {
@@ -2949,53 +2972,249 @@ func initTreeState(repo *git.Repo, gitDir, clone string) (map[string]string, err
 	return state, nil
 }
 
+func initIsRegularFile(p string) bool {
+	if p == "" {
+		return false
+	}
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular()
+}
+
+func initIsExecutableFile(p string) bool {
+	if p == "" {
+		return false
+	}
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0111 != 0
+}
+
+func initLookPath(pathEnv, name string) string {
+	for _, dir := range filepath.SplitList(pathEnv) {
+		if dir == "" {
+			continue
+		}
+		candidate := filepath.Join(dir, name)
+		if initIsExecutableFile(candidate) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func initKogenRoots(s *sys.Session, home string) []string {
+	var roots []string
+	add := func(r string) {
+		if r == "" {
+			return
+		}
+		r = filepath.Clean(r)
+		if !slices.Contains(roots, r) {
+			roots = append(roots, r)
+		}
+	}
+	if bin := initLookPath(s.Getenv("PATH"), "kogen"); bin != "" {
+		if real, err := filepath.EvalSymlinks(bin); err == nil {
+			add(filepath.Dir(filepath.Dir(real)))
+		}
+	}
+	if home != "" {
+		add(filepath.Join(home, ".local", "share", "kogen", "qualified", "current", "lib", "kogen"))
+		add(filepath.Join(home, ".local", "lib", "kogen"))
+	}
+	if exe, err := os.Executable(); err == nil {
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			add(filepath.Dir(filepath.Dir(real)))
+		}
+	}
+	return roots
+}
+
+func initResolveTools(s *sys.Session, in InitInput) verify.Tools {
+	tools := in.Tools
+	if tools.Node == "" {
+		tools.Node = s.Getenv("KOGEN_NODE")
+	}
+	if tools.Cucumber == "" {
+		tools.Cucumber = s.Getenv("KOGEN_CUCUMBER")
+	}
+	if tools.Quint == "" {
+		tools.Quint = s.Getenv("KOGEN_QUINT")
+	}
+	if tools.Node == "" || tools.Cucumber == "" || tools.Quint == "" {
+		home := in.Home
+		if home == "" {
+			home = s.Getenv("HOME")
+		}
+		for _, root := range initKogenRoots(s, home) {
+			if tools.Cucumber == "" {
+				cucumber := filepath.Join(root, "lib", "cucumber", "node_modules")
+				if initIsRegularFile(filepath.Join(cucumber, "@cucumber", "cucumber", "bin", "cucumber.js")) {
+					tools.Cucumber = cucumber
+				}
+			}
+			if tools.Node == "" {
+				if data, err := os.ReadFile(filepath.Join(root, "node-path")); err == nil {
+					if node := strings.TrimSpace(string(data)); initIsExecutableFile(node) {
+						tools.Node = node
+					}
+				}
+			}
+			if tools.Quint == "" {
+				quint := filepath.Join(root, "lib", "quint", "node_modules", "@informalsystems", "quint", "dist", "src", "cli.js")
+				if initIsRegularFile(quint) {
+					tools.Quint = quint
+				}
+			}
+		}
+	}
+	if tools.Node == "" {
+		tools.Node = initLookPath(s.Getenv("PATH"), "node")
+	}
+	return tools
+}
+
+func initAcceptanceError(detail, output string) error {
+	e := sys.Fail("environment", "acceptance_unavailable", detail, 3)
+	if strings.TrimSpace(output) != "" {
+		e.Lines = initOutputTail(output)
+	}
+	return e
+}
+
+func initParseNodeMajor(out string) (string, int, bool) {
+	line := strings.TrimSpace(strings.SplitN(strings.TrimSpace(out), "\n", 2)[0])
+	raw := strings.TrimPrefix(line, "v")
+	parts := strings.Split(raw, ".")
+	if len(parts) != 3 {
+		return "", 0, false
+	}
+	patch := strings.SplitN(parts[2], "-", 2)[0]
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	pnum, err3 := strconv.Atoi(patch)
+	if err1 != nil || err2 != nil || err3 != nil || major < 0 || minor < 0 || pnum < 0 {
+		return "", 0, false
+	}
+	return line, major, true
+}
+
+func initCheckNode(ctx context.Context, s *sys.Session, node string) error {
+	if node == "" {
+		return initAcceptanceError("acceptance runner requires Node 22 or later, which was not found; install Kogen or install Node 22 or later on PATH, then rerun kogen init", "")
+	}
+	if !initIsExecutableFile(node) {
+		return initAcceptanceError("acceptance runner requires executable Node 22 or later at "+node+"; reinstall Kogen, then rerun kogen init", "")
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, node, "--version")
+	cmd.Env = s.Env
+	outBytes, err := cmd.CombinedOutput()
+	if err != nil {
+		if s.Err() != nil {
+			return s.Err()
+		}
+		return initAcceptanceError("acceptance runner could not run Node at "+node+"; reinstall Kogen, then rerun kogen init", string(outBytes))
+	}
+	trimmed := strings.TrimSpace(string(outBytes))
+	if trimmed != "" {
+		ver, major, ok := initParseNodeMajor(trimmed)
+		if !ok {
+			return initAcceptanceError("acceptance runner requires Node 22 or later at "+node+", got unexpected version output "+strconv.Quote(initOneLine(trimmed))+"; reinstall Kogen, then rerun kogen init", "")
+		}
+		if major < 22 {
+			return initAcceptanceError("acceptance runner requires Node 22 or later, found "+ver+" at "+node+"; reinstall Kogen or install Node 22 or later, then rerun kogen init", "")
+		}
+	}
+	return nil
+}
+
+func initCheckRunnerTools(ctx context.Context, s *sys.Session, tools verify.Tools, runner project.Runner) error {
+	if err := initCheckNode(ctx, s, tools.Node); err != nil {
+		return err
+	}
+	if runner == project.KogenRunner && tools.Cucumber == "" {
+		return initAcceptanceError("acceptance runner requires Kogen's Cucumber package, which was not found; install Kogen or set KOGEN_CUCUMBER, then rerun kogen init", "")
+	}
+	return nil
+}
+
+func initPreflightAcceptance(ctx context.Context, s *sys.Session, tools verify.Tools, root, runner, bindings string) error {
+	if runner != "" {
+		return initCheckRunnerTools(ctx, s, tools, project.ProjectRunner)
+	}
+	if bindings == "" {
+		if reason := initBridgeConflict(root); reason != "" {
+			return initAcceptanceError(reason, "")
+		}
+	}
+	return initCheckRunnerTools(ctx, s, tools, project.KogenRunner)
+}
+
+func initRunnerFailure(tools verify.Tools, clone, stepsDir string, runner project.Runner, reason, output string) error {
+	if !initIsExecutableFile(tools.Node) {
+		return initAcceptanceError("acceptance runner requires executable Node 22 or later at "+tools.Node+"; reinstall Kogen, then rerun kogen init", output)
+	}
+	if reason != "the runner check wrote no report" {
+		if runner == project.ProjectRunner {
+			if !initIsRegularFile(filepath.Join(clone, "node_modules", "@cucumber", "cucumber", "bin", "cucumber.js")) {
+				return initAcceptanceError("acceptance runner requires node_modules/@cucumber/cucumber/bin/cucumber.js, which is missing after setup; install dependencies through a lockfile or setup command, then rerun kogen init", output)
+			}
+		} else if !initIsRegularFile(filepath.Join(tools.Cucumber, "@cucumber", "cucumber", "bin", "cucumber.js")) {
+			return initAcceptanceError("acceptance runner requires @cucumber/cucumber in "+tools.Cucumber+", which is missing; reinstall Kogen or set KOGEN_CUCUMBER, then rerun kogen init", output)
+		}
+	}
+	if runner == project.ProjectRunner {
+		return initAcceptanceError("acceptance runner for "+stepsDir+" failed ("+reason+"); fix the project's Cucumber setup or step files in "+stepsDir+", then rerun kogen init", output)
+	}
+	return initAcceptanceError("acceptance runner for "+stepsDir+" failed ("+reason+"); reinstall Kogen or fix the step files in "+stepsDir+", then rerun kogen init", output)
+}
+
 func initExistingRunner(ctx context.Context, s *sys.Session, in InitInput, clone, stepsDir string, res *initResult) error {
+	if err := initCheckRunnerTools(ctx, s, in.Tools, project.ProjectRunner); err != nil {
+		return err
+	}
 	run := project.AcceptanceCommand(stepsDir, project.ProjectRunner)
-	reason, _, err := verify.RunnerCheck(ctx, s, in.Tools, clone, run)
+	reason, output, err := verify.RunnerCheck(ctx, s, in.Tools, clone, run)
 	if err != nil {
 		return err
 	}
 	if reason != "" {
-		res.how = "not configured: " + reason
-		return nil
+		return initRunnerFailure(in.Tools, clone, stepsDir, project.ProjectRunner, reason, output)
 	}
 	res.acceptance = &project.Acceptance{Run: run, StepsDir: stepsDir}
 	res.how = "existing Cucumber runner, steps in " + stepsDir
 	return nil
 }
 
-// initSpecBindings keeps an established bindings directory as the acceptance steps directory:
-// the bridge runs Kogen's own Cucumber on it and nothing is written beside it.
 func initSpecBindings(ctx context.Context, s *sys.Session, in InitInput, clone, stepsDir string, res *initResult) error {
+	if err := initCheckRunnerTools(ctx, s, in.Tools, project.KogenRunner); err != nil {
+		return err
+	}
 	run := project.AcceptanceCommand(stepsDir, project.KogenRunner)
-	reason, _, err := verify.RunnerCheck(ctx, s, in.Tools, clone, run)
+	reason, output, err := verify.RunnerCheck(ctx, s, in.Tools, clone, run)
 	if err != nil {
 		return err
 	}
 	if reason != "" {
-		res.how = "not configured: " + reason
-		return nil
+		return initRunnerFailure(in.Tools, clone, stepsDir, project.KogenRunner, reason, output)
 	}
 	res.acceptance = &project.Acceptance{Run: run, StepsDir: stepsDir}
 	res.how = "existing bindings, steps in " + stepsDir
 	return nil
 }
 
-// initBridgeConflict says why the bridge README cannot be added under any of the bases (the
-// verification copy and the project folder), or "" when the path is free (or holds exactly the
-// bridge's own README) and its parents are directories. Nothing is written.
 func initBridgeConflict(bases ...string) string {
-	const left = ", so the Cucumber bridge was left out"
 	for _, base := range bases {
 		parentsExist := true
 		for _, dir := range []string{"features", "features/steps"} {
 			st, err := os.Lstat(filepath.Join(base, dir))
 			if err != nil && os.IsNotExist(err) {
-				parentsExist = false // nothing below an absent directory exists either
+				parentsExist = false
 				break
 			}
 			if err != nil || !st.IsDir() {
-				return dir + " is not a usable directory" + left
+				return dir + " is not a usable directory for the acceptance bridge; remove or rename " + dir + ", then rerun kogen init"
 			}
 		}
 		if !parentsExist {
@@ -3003,14 +3222,13 @@ func initBridgeConflict(bases ...string) string {
 		}
 		if st, err := os.Lstat(filepath.Join(base, initStepsReadmePath)); err == nil {
 			if st.Mode().IsRegular() {
-				// Adding the bridge replaces nothing when the file is already the bridge's README.
 				if got, rerr := os.ReadFile(filepath.Join(base, initStepsReadmePath)); rerr == nil && string(got) == initStepsReadme {
 					continue
 				}
 			}
-			return initStepsReadmePath + " already exists" + left
+			return initStepsReadmePath + " already exists with other content, blocking the acceptance bridge; remove or move it, then rerun kogen init"
 		} else if !os.IsNotExist(err) {
-			return initStepsReadmePath + " cannot be inspected" + left
+			return initStepsReadmePath + " cannot be inspected for the acceptance bridge; fix its permissions or remove it, then rerun kogen init"
 		}
 	}
 	return ""
@@ -3018,8 +3236,10 @@ func initBridgeConflict(bases ...string) string {
 
 func initAddBridge(ctx context.Context, s *sys.Session, in InitInput, root, clone string, res *initResult) error {
 	if reason := initBridgeConflict(clone, root); reason != "" {
-		res.how = "not configured: " + reason
-		return nil
+		return initAcceptanceError(reason, "")
+	}
+	if err := initCheckRunnerTools(ctx, s, in.Tools, project.KogenRunner); err != nil {
+		return err
 	}
 	if _, err := os.Lstat(filepath.Join(clone, initStepsReadmePath)); os.IsNotExist(err) {
 		if err := os.MkdirAll(filepath.Join(clone, "features/steps"), 0o755); err != nil {
@@ -3030,18 +3250,17 @@ func initAddBridge(ctx context.Context, s *sys.Session, in InitInput, root, clon
 		}
 	}
 	run := project.AcceptanceCommand("features/steps", project.KogenRunner)
-	reason, _, err := verify.RunnerCheck(ctx, s, in.Tools, clone, run)
+	reason, output, err := verify.RunnerCheck(ctx, s, in.Tools, clone, run)
 	if err != nil {
 		return err
 	}
 	if reason != "" {
-		res.how = "not configured: " + reason
-		return nil
+		return initRunnerFailure(in.Tools, clone, "features/steps", project.KogenRunner, reason, output)
 	}
 	res.acceptance = &project.Acceptance{Run: run, StepsDir: "features/steps"}
 	res.how = "Cucumber bridge added in features/steps"
 	_, statErr := os.Lstat(filepath.Join(root, initStepsReadmePath))
-	res.bridgeFile = os.IsNotExist(statErr) // an identical README already there stays untouched
+	res.bridgeFile = os.IsNotExist(statErr)
 	return nil
 }
 

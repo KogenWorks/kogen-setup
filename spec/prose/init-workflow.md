@@ -11,11 +11,12 @@ Before asking any model or modifying tracked files, Init refuses and writes noth
 - the repository has no commits yet and contains uncommitted files outside `.gitignore` (`environment/no_commits`, exit 3);
 - any setup path (`.kogen/project.yaml`, `.kogen/models.yaml`, `.gitignore`, `features/steps/README.md`) has uncommitted changes without a matching failed-Init recovery record (`environment/dirty_tree`, exit 5);
 - any setup write target or parent directory inside the checkout is a symbolic link (`environment/symlink_target`, exit 5);
-- no usable provider login exists when a model request is required (`provider/login`, exit 4).
+- no usable provider login exists when a model request is required (`provider/login`, exit 4);
+- the acceptance runner tools are missing, its bridge path conflicts, or the runner check fails (`environment/acceptance_unavailable`, exit 3).
 
 ## Empty and already-initialized repositories
 
-- On an empty Git repository (no commits and no uncommitted files besides `.gitignore`), Init makes no model request, writes the default templates for `.kogen/project.yaml` and `.kogen/models.yaml`, adds `.kogen/local/` to `.gitignore`, and makes the repository's first commit (`Initial commit`), exiting 0.
+- On an empty Git repository (no commits and no uncommitted files besides `.gitignore`), Init resolves Kogen's acceptance tools without requiring exported environment variables, verifies the Cucumber bridge, writes `.kogen/project.yaml` with the verified bridge acceptance runner, `.kogen/models.yaml`, `features/steps/README.md`, and `.gitignore` with `.kogen/local/`, and makes the repository's first commit (`Initial commit`), exiting 0 without a model request. When the runner is unavailable, Init refuses with `environment/acceptance_unavailable` (exit 3) and writes nothing.
 - When `.kogen/project.yaml` is already committed at HEAD, Init makes no model request and writes nothing, printing `Kogen is already initialized in <root>` and exiting 0.
 
 ## Failed-commit recovery ownership
