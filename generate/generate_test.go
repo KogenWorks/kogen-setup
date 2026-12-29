@@ -1660,3 +1660,69 @@ func TestAllStackNamingAndReadinessHelpers(t *testing.T) {
 		}
 	})
 }
+
+func TestGeneratedIOSAppRefusesUnknownScreenID(t *testing.T) {
+	cases := []struct {
+		name   string
+		app    string
+		target string
+	}{
+		{name: "plain", app: "probe", target: "probe"},
+		{name: "hyphenated", app: "my-app", target: "MyApp"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := fixture(t)
+			addStubSpecTools(t, s)
+			prefix := menu(t, func(w http.ResponseWriter, r *http.Request) {
+				json.NewEncoder(w).Encode(map[string]any{
+					"starting_points": []any{
+						map[string]any{
+							"commands": []string{
+								"mkdir -p {{app}}/Sources",
+								"cd {{app}}",
+								"printf 'import SwiftUI\\n@main\\nstruct {{app}}App: App { var body: some Scene { WindowGroup { Text(\"Hello, world!\") } } }\\n' > Sources/{{app}}App.swift",
+							},
+						},
+					},
+				})
+			})
+			exit, appDir, err := Generate(s, "swift-swiftui-ios", tc.app, "target", prefix)
+			if exit != 0 || err != nil {
+				t.Fatalf("Generate: got exit=%d err=%v; want 0 nil", exit, err)
+			}
+			appPath := filepath.Join(appDir, "Sources", tc.target+"App.swift")
+			raw, err := os.ReadFile(appPath)
+			if err != nil {
+				t.Fatalf("ReadFile %s: %v", appPath, err)
+			}
+			got := string(raw)
+			for _, want := range []string{
+				"import Darwin",
+				"import Foundation",
+				"import SwiftUI",
+				"@main",
+				"struct " + tc.target + "App: App",
+				`UserDefaults.standard.string(forKey: "screen")`,
+				`case nil, "", "home":`,
+				`Text("Hello, world!")`,
+				"exit(1)",
+			} {
+				if !strings.Contains(got, want) {
+					t.Errorf("%s missing %q; got:\n%s", appPath, want, got)
+				}
+			}
+		})
+	}
+
+	t.Run("missing app entry returns nil", func(t *testing.T) {
+		root := t.TempDir()
+		if err := fixupGeneratedProject("swift-swiftui-ios", "probe", root); err != nil {
+			t.Fatalf("fixupGeneratedProject: got %v; want nil", err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "Sources", "probeApp.swift")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("stat Sources/probeApp.swift: got %v; want ErrNotExist", err)
+		}
+	})
+}

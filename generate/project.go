@@ -376,6 +376,52 @@ func fixupExpoAppJSON(root, app string) error {
 	return nil
 }
 
+func iosAppEntrySource(target string) string {
+	return fmt.Sprintf(`import Darwin
+import Foundation
+import SwiftUI
+
+@main
+struct %sApp: App {
+    private let screen: String
+
+    init() {
+        let requested = UserDefaults.standard.string(forKey: "screen")
+        switch requested {
+        case nil, "", "home":
+            screen = "home"
+        case let unknown?:
+            print("unknown screen: \(unknown)")
+            exit(1)
+        }
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            switch screen {
+            case "home":
+                Text("Hello, world!")
+            default:
+                EmptyView()
+            }
+        }
+    }
+}
+`, target)
+}
+
+func fixupIOSApp(stack, app, root string) error {
+	target := stackTargetName(stack, app)
+	appPath := filepath.Join(root, "Sources", target+"App.swift")
+	if _, err := os.Stat(appPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return os.WriteFile(appPath, []byte(iosAppEntrySource(target)), 0o644)
+}
+
 func fixupGeneratedProject(stack, app, root string) error {
 	switch stack {
 	case "go-service", "go-cli":
@@ -391,6 +437,8 @@ func fixupGeneratedProject(stack, app, root string) error {
 		return fixupLaravelComposer(root, app)
 	case "python-fastapi", "python-django", "python-scripts-workers":
 		return fixupPyprojectName(root, app)
+	case "swift-swiftui-ios":
+		return fixupIOSApp(stack, app, root)
 	}
 	return nil
 }
