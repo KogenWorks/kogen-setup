@@ -27,11 +27,11 @@ func TestInitRouteEnvironment(t *testing.T) {
 	}{
 		{"chatgpt", "chatgpt", true, "chatgpt", nil},
 		{"claude", "claude-code", true, "claude-code", nil},
-		{"missing", "supergrok", true, "", []string{"KOGEN_INIT_ROUTE", "supergrok", "chatgpt", "anthropic", "claude-code"}},
+		{"missing", "unknown", true, "", []string{"KOGEN_INIT_ROUTE", "unknown", "chatgpt", "anthropic", "claude-code"}},
 		{"unset multiple", "", true, "", []string{"select a route in a terminal before initialization", "or set KOGEN_INIT_ROUTE to one of:", "chatgpt", "anthropic", "claude-code"}},
 		{"unset single", "", false, "chatgpt", nil},
 		{"matching single", "chatgpt", false, "chatgpt", nil},
-		{"different single", "supergrok", false, "", []string{"KOGEN_INIT_ROUTE", "supergrok", "chatgpt"}},
+		{"different single", "unknown", false, "", []string{"KOGEN_INIT_ROUTE", "unknown", "chatgpt"}},
 		{"literal", " chatgpt", false, "", []string{"KOGEN_INIT_ROUTE", " chatgpt", "chatgpt"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,11 +74,11 @@ func TestInitEnvironmentRouteRefusal(t *testing.T) {
 	f.write("README.md", "fixture\n")
 	f.commitAll("first")
 	head := f.head()
-	s := sys.NewWith(append(f.env, "KOGEN_INIT_ROUTE=supergrok"), f.repo)
+	s := sys.NewWith(append(f.env, "KOGEN_INIT_ROUTE=unknown"), f.repo)
 	s.Stdout, s.Stderr = f.out, f.err
 	code, err := Init(context.Background(), s, InitInput{Client: provider.NewClient("test"), Home: f.home, Tools: f.tools})
 	e, ok := sys.AsError(err)
-	if !ok || e.Class != "provider" || e.Reason != "selection_required" || code != 4 || e.Exit != 4 || !strings.Contains(err.Error(), "supergrok") {
+	if !ok || e.Class != "provider" || e.Reason != "selection_required" || code != 4 || e.Exit != 4 || !strings.Contains(err.Error(), "unknown") {
 		t.Fatalf("exit %d error %#v", code, err)
 	}
 	if f.head() != head || f.exists(".kogen") || len(f.requests()) != 0 {

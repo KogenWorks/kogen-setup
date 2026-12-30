@@ -11,6 +11,8 @@ On an uninitialized repository with commits, Init detects project commands and m
 
 ## Route selection
 
+- Init builds routes only from saved `chatgpt` and `anthropic` logins plus `claude-code` and `antigravity`.
+- Saved credentials for removed providers (such as `supergrok` or `openai-compatible`) are not offered as init routes and receive the ordinary `not signed in` refusal (`provider/login`, exit 4) with no special-case message.
 - Without an interactive terminal, a single saved provider login is selected automatically.
 - `KOGEN_INIT_ROUTE` selects a named route when available and refuses an unavailable route with `provider/selection_required` (exit 4) before writing.
 - With multiple saved logins and `KOGEN_INIT_ROUTE` unset, unattended Init refuses with `provider/selection_required` (exit 4) instead of prompting.

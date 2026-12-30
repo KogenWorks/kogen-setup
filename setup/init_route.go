@@ -80,7 +80,7 @@ func initSelectRouteTimed(s *sys.Session, home, modelOverride string) (initRoute
 	}
 	var routes []initRoute
 	for _, p := range provider.Catalog() {
-		if p.Name == "openai-compatible" {
+		if p.Name != "chatgpt" && p.Name != "anthropic" {
 			continue
 		}
 		if provider.RequireLogin(home, []provider.Role{{Provider: p.Name}}) == nil {
@@ -95,11 +95,6 @@ func initSelectRouteTimed(s *sys.Session, home, modelOverride string) (initRoute
 		routes = append(routes, applyOverride(initRoute{project.ExecutorClaudeCode, initDefaultModel(project.ExecutorClaudeCode, nil)}))
 	}
 	if len(routes) == 0 {
-		for _, line := range provider.Status(home) {
-			if strings.HasPrefix(line, "openai-compatible:") {
-				return initRoute{}, false, 0, sys.Fail("provider", "login", "OpenAI-compatible requires a host/base URL and model; a saved key alone is not a route. Sign in with a supported provider using kogen provider login.", 4)
-			}
-		}
 		e := sys.Fail("provider", "login", "not signed in; run kogen provider login for a supported provider", 4)
 		e.Lines = initLoginRouteLines()
 		return initRoute{}, false, 0, e

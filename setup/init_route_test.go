@@ -172,22 +172,57 @@ sys.exit(os.waitstatus_to_exitcode(status))`
 	}
 }
 
-func TestInitCompatibleKeyDoesNotSupplyRoute(t *testing.T) {
-	f := initNewFx(t, false)
-	f.write("README.md", "fixture\n")
-	f.commitAll("first")
-	head := f.head()
-	dir := filepath.Join(f.home, ".kogen", "credentials")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
+func TestInitRemovedProvidersDoNotSupplyRoute(t *testing.T) {
+	tests := []struct {
+		name  string
+		file  string
+		token string
+	}{
+		{"openai-compatible", "openai-compatible.json", `{"provider":"openai-compatible","api_key":"fixture"}`},
+		{"supergrok", "supergrok.json", `{"client_id":"fixture-client","access_token":"fixture-access","refresh_token":"fixture-refresh","expires_at":4102444800}`},
 	}
-	if err := os.WriteFile(filepath.Join(dir, "openai-compatible.json"), []byte(`{"provider":"openai-compatible","api_key":"fixture"}`), 0600); err != nil {
-		t.Fatal(err)
+	for _, tc := range tests {
+		t.Run(tc.name+" alone gets ordinary refusal", func(t *testing.T) {
+			f := initNewFx(t, false)
+			f.write("README.md", "fixture\n")
+			f.commitAll("first")
+			head := f.head()
+			dir := filepath.Join(f.home, ".kogen", "credentials")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, tc.file), []byte(tc.token), 0600); err != nil {
+				t.Fatal(err)
+			}
+			e := f.wantError("provider", "login", 4)
+			want := "not signed in; run kogen provider login for a supported provider"
+			if e.Detail != want {
+				t.Fatalf("detail got %q, want %q", e.Detail, want)
+			}
+			if f.exists(".kogen") || len(f.requests()) != 0 || f.head() != head {
+				t.Fatal("removed provider changed repository or sent request")
+			}
+		})
 	}
-	f.wantError("provider", "login", 4)
-	if f.exists(".kogen") || len(f.requests()) != 0 || f.head() != head {
-		t.Fatal("incomplete route changed repository or sent request")
-	}
+
+	t.Run("ignored alongside chatgpt", func(t *testing.T) {
+		f := initNewFx(t, true)
+		dir := filepath.Join(f.home, ".kogen", "credentials")
+		for _, tc := range tests {
+			if err := os.WriteFile(filepath.Join(dir, tc.file), []byte(tc.token), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := sys.NewWith(f.env, f.repo)
+		s.Stdout, s.Stderr = f.out, f.err
+		route, err := initSelectRoute(s, f.home)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if route.name != "chatgpt" {
+			t.Fatalf("route got %q, want chatgpt", route.name)
+		}
+	})
 }
 
 // An explicit InitInput.Home must also be used by the selected native provider request.

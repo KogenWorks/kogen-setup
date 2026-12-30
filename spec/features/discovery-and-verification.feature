@@ -64,11 +64,27 @@ Feature: Command discovery, spec asset detection, proposal validation, and isola
     When setup Init runs
     Then Init fails with code 4 and error "provider/selection_required"
     Given a committed repository with saved logins "chatgpt"
-    And KOGEN_INIT_ROUTE is set to "supergrok"
+    And KOGEN_INIT_ROUTE is set to "unknown"
     When setup Init runs
     Then Init fails with code 4 and error "provider/selection_required"
     Given a committed repository with saved logins "chatgpt,anthropic"
     And KOGEN_INIT_ROUTE is set to "chatgpt"
+    And the provider replies with an empty valid configuration
+    When setup Init runs
+    Then Init exits with code 0
+    And the provider received 1 requests
+
+  Scenario: Removed provider credentials are not offered as init routes and receive the ordinary refusal
+    Given a committed repository with saved logins "supergrok"
+    When setup Init runs
+    Then Init fails with code 4 and error "provider/login"
+    And Init error detail is "not signed in; run kogen provider login for a supported provider"
+    Given a committed repository with saved logins "openai-compatible"
+    When setup Init runs
+    Then Init fails with code 4 and error "provider/login"
+    And Init error detail is "not signed in; run kogen provider login for a supported provider"
+    Given a committed repository with saved logins "supergrok,openai-compatible,chatgpt"
+    And KOGEN_INIT_ROUTE is unset
     And the provider replies with an empty valid configuration
     When setup Init runs
     Then Init exits with code 0

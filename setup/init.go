@@ -694,7 +694,7 @@ func initAsk(ctx context.Context, s *sys.Session, in InitInput, rec *record.Writ
 		requestSession.Stdout, requestSession.Stderr = s.Stdout, s.Stderr
 		requestCtx, cancel := context.WithCancel(ctx)
 		stop := context.AfterFunc(s.Context(), cancel)
-		proposal, usage, err = initConverse(requestCtx, requestSession, in, rec, provider.Role{Provider: role.Provider, Model: role.Model, Effort: role.Effort, BaseURL: role.BaseURL}, input, ctxInfo, repo, head)
+		proposal, usage, err = initConverse(requestCtx, requestSession, in, rec, provider.Role{Provider: role.Provider, Model: role.Model, Effort: role.Effort}, input, ctxInfo, repo, head)
 		stop()
 		cancel()
 		if interrupted := s.Err(); interrupted != nil {

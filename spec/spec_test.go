@@ -323,6 +323,11 @@ func (w *world) writeCredentials(providers ...string) {
 			if err := os.WriteFile(filepath.Join(dir, "supergrok.json"), []byte(data), 0o600); err != nil {
 				w.t.Fatal(err)
 			}
+		case "openai-compatible":
+			data := `{"provider":"openai-compatible","api_key":"fixture"}`
+			if err := os.WriteFile(filepath.Join(dir, "openai-compatible.json"), []byte(data), 0o600); err != nil {
+				w.t.Fatal(err)
+			}
 		default:
 			w.t.Fatalf("unknown provider fixture %q", p)
 		}
@@ -1092,6 +1097,14 @@ exec `+shellQuote(goBin)+` "$@"`)
 		se, ok := sys.AsError(w.initErr)
 		if !ok || w.initExit != wantCode || se.Exit != wantCode || se.Class != wantClass || se.Reason != wantReason {
 			t.Fatalf("%s: got exit=%d err=%v; want code=%d %s/%s", ctx, w.initExit, w.initErr, wantCode, wantClass, wantReason)
+		}
+		return
+	}
+	if rest, ok := strings.CutPrefix(text, `Init error detail is "`); ok {
+		want := strings.TrimSuffix(rest, `"`)
+		se, ok := sys.AsError(w.initErr)
+		if !ok || se.Detail != want {
+			t.Fatalf("%s: error detail got %v, want %q", ctx, w.initErr, want)
 		}
 		return
 	}

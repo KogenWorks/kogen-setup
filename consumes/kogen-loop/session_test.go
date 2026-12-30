@@ -86,18 +86,6 @@ func TestRoutesAndDefinitions(t *testing.T) {
 	if token, ok := provider.ClaudeCodeToken(home); !ok || token != "fixture" {
 		t.Fatalf("token %q %v", token, ok)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "openai-compatible.json"), []byte(`{"api_key":"fixture"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	foundStatus := false
-	for _, line := range provider.Status(home) {
-		if strings.HasPrefix(line, "openai-compatible:") {
-			foundStatus = true
-		}
-	}
-	if !foundStatus {
-		t.Fatal("saved compatible key must be identifiable in status")
-	}
 	d, ok := tools.Definition("read_file")
 	if !ok || d["name"] != "read_file" {
 		t.Fatalf("definition %#v %v", d, ok)
