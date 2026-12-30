@@ -40,6 +40,7 @@ const (
 	initCommandTimeout  = 10 * time.Minute
 	initVerifyBudget    = 30 * time.Minute
 	initIgnore          = ".kogen/local/"
+	initRunsIgnore      = ".kogen/runs/"
 	initStepsReadmePath = "features/steps/README.md"
 	initStepsReadme     = "Cucumber step definitions for Kogen acceptance scenarios.\n"
 	initNextAcceptance  = "Next: set commands.acceptance in .kogen/project.yaml"
@@ -3298,8 +3299,14 @@ func initWriteFiles(repo *git.Repo, root, head, config string, files map[string]
 	} else {
 		committed = initRead(filepath.Join(root, ".gitignore"))
 	}
-	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte(initWithLine(committed, initIgnore)), 0o644); err != nil {
+	gitignore := initWithLine(initWithLine(committed, initIgnore), initRunsIgnore)
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte(gitignore), 0o644); err != nil {
 		return err
+	}
+	for _, dir := range []string{"spec/prose", "spec/features"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			return err
+		}
 	}
 	names := make([]string, 0, len(files))
 	for p := range files {

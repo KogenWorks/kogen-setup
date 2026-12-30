@@ -38,7 +38,7 @@ func TestInitFirstCommitOfAnEmptyRepository(t *testing.T) {
 	equal(t, "project.yaml", f.read(project.ConfigPath), selectedChatGPT(&project.Config{Acceptance: bridge()}))
 	equal(t, "models.yaml", f.read(project.ModelsPath), project.ModelsTemplate())
 	equal(t, "steps README", f.read("features/steps/README.md"), stepsReadme)
-	equal(t, ".gitignore", f.read(".gitignore"), "node_modules\n.kogen/local/\n")
+	equal(t, ".gitignore", f.read(".gitignore"), "node_modules\n.kogen/local/\n.kogen/runs/\n")
 	equal(t, "status", f.status(), "")
 	if !contains(out, "Commit: "+f.head()[:8]+" ") {
 		t.Fatalf("stdout %q does not name HEAD %s", out, f.head())
@@ -46,7 +46,7 @@ func TestInitFirstCommitOfAnEmptyRepository(t *testing.T) {
 }
 
 // files-render-config, files-bridge and one-commit: in a project without checks Init writes the
-// configuration through project.RenderConfig, adds the `.kogen/local/` ignore line, adds the
+// configuration through project.RenderConfig, adds the `.kogen/local/` and `.kogen/runs/` ignore lines, adds the
 // Cucumber bridge's features/steps/README.md, and commits exactly those four files in one
 // commit, "Add Kogen configuration", on the previous HEAD. Other changes stay uncommitted.
 func TestInitWritesTheConfigurationAndTheBridgeInOneCommit(t *testing.T) {
@@ -71,7 +71,7 @@ func TestInitWritesTheConfigurationAndTheBridgeInOneCommit(t *testing.T) {
 		nextChecks)
 	equal(t, "project.yaml", f.read(project.ConfigPath), selectedChatGPT(&project.Config{Acceptance: bridge()}))
 	equal(t, "models.yaml", f.read(project.ModelsPath), strings.ReplaceAll(project.ModelsTemplate(), ":\n    model:", ":\n    provider: chatgpt\n    model:"))
-	equal(t, ".gitignore", f.read(".gitignore"), "tmp/\n.kogen/local/\n")
+	equal(t, ".gitignore", f.read(".gitignore"), "tmp/\n.kogen/local/\n.kogen/runs/\n")
 	equal(t, "steps README", f.read("features/steps/README.md"), stepsReadme)
 	equal(t, "commits", f.countN(), countN+1)
 	equal(t, "parent", f.git("log", "-1", "--format=%P"), head+"\n")

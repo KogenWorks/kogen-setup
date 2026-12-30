@@ -10,6 +10,7 @@ Feature: Init workflow, preconditions, recovery ownership, and standalone CLI
     And the latest commit changed exactly ".gitignore,.kogen/models.yaml,.kogen/project.yaml,features/steps/README.md"
     And the written project config sets acceptance steps_dir to "features/steps"
     And file ".gitignore" contains ".kogen/local/"
+    And file ".gitignore" contains ".kogen/runs/"
 
   Scenario: Standalone CLI reports written configuration as JSON and is idempotent on repeat runs
     Given an empty Git repository with identity

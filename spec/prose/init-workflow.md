@@ -1,6 +1,6 @@
 # Init workflow and recovery
 
-`setup.Init` prepares a Git repository for Kogen and commits `.kogen/project.yaml`, `.kogen/models.yaml`, `.gitignore` (with `.kogen/local/`), and an acceptance bridge README when needed.
+`setup.Init` prepares a Git repository for Kogen, scaffolds `spec/prose/` and `spec/features/` when absent without overwriting existing files, and commits `.kogen/project.yaml`, `.kogen/models.yaml`, `.gitignore` (with `.kogen/local/` and `.kogen/runs/`), and an acceptance bridge README when needed. It does not create `.kogen/intents/`.
 
 ## Preconditions and refusals
 
@@ -19,7 +19,7 @@ In a committed repository a runner check that fails is found during verification
 
 ## Empty and already-initialized repositories
 
-- On an empty Git repository (no commits and no uncommitted files besides `.gitignore`), Init resolves Kogen's acceptance tools without requiring exported environment variables, verifies the Cucumber bridge, writes `.kogen/project.yaml` with the verified bridge acceptance runner, `.kogen/models.yaml`, `features/steps/README.md`, and `.gitignore` with `.kogen/local/`, and makes the repository's first commit (`Initial commit`), exiting 0 without a model request. There `--model` or `KOGEN_INIT_ROUTE` selects the route and writes its lineup, refusing as in a committed repository; without either, the default template is written. When the runner is unavailable, Init refuses with `environment/acceptance_unavailable` (exit 3) and writes nothing.
+- On an empty Git repository (no commits and no uncommitted files besides `.gitignore`), Init resolves Kogen's acceptance tools without requiring exported environment variables, verifies the Cucumber bridge, writes `.kogen/project.yaml` with the verified bridge acceptance runner, `.kogen/models.yaml`, `features/steps/README.md`, and `.gitignore` with `.kogen/local/` and `.kogen/runs/`, scaffolds `spec/prose/` and `spec/features/` when absent without overwriting existing files, does not create `.kogen/intents/`, and makes the repository's first commit (`Initial commit`), exiting 0 without a model request. There `--model` or `KOGEN_INIT_ROUTE` selects the route and writes its lineup, refusing as in a committed repository; without either, the default template is written. When the runner is unavailable, Init refuses with `environment/acceptance_unavailable` (exit 3) and writes nothing.
 - When `.kogen/project.yaml` is already committed at HEAD, Init makes no model request and writes nothing, printing `Kogen is already initialized in <root>` and exiting 0 when no model override is requested, or failing with `environment/already_initialized` (exit 3) when `--model` is supplied.
 
 ## Failed-commit recovery ownership

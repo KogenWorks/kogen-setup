@@ -1,0 +1,51 @@
+{
+  "correct": {
+    "files": {
+      "setup/init.go": {
+        "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -40,6 +40,7 @@ const (\n \tinitCommandTimeout  = 10 * time.Minute\n \tinitVerifyBudget    = 30 * time.Minute\n \tinitIgnore          = \".kogen/local/\"\n+\tinitRunsIgnore      = \".kogen/runs/\"\n \tinitStepsReadmePath = \"features/steps/README.md\"\n \tinitStepsReadme     = \"Cucumber step definitions for Kogen acceptance scenarios.\\n\"\n \tinitNextAcceptance  = \"Next: set commands.acceptance in .kogen/project.yaml\"\n@@ -3298,8 +3299,14 @@ func initWriteFiles(repo *git.Repo, root, head, config string, files map[string]\n \t} else {\n \t\tcommitted = initRead(filepath.Join(root, \".gitignore\"))\n \t}\n-\tif err := os.WriteFile(filepath.Join(root, \".gitignore\"), []byte(initWithLine(committed, initIgnore)), 0o644); err != nil {\n+\tgitignore := initWithLine(initWithLine(committed, initIgnore), initRunsIgnore)\n+\tif err := os.WriteFile(filepath.Join(root, \".gitignore\"), []byte(gitignore), 0o644); err != nil {\n \t\treturn err\n \t}\n+\tfor _, dir := range []string{\"spec/prose\", \"spec/features\"} {\n+\t\tif err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {\n+\t\t\treturn err\n+\t\t}\n+\t}\n \tnames := make([]string, 0, len(files))\n \tfor p := range files {\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "omits .kogen/runs/ from .gitignore",
+      "scenario": "Empty repository gets .kogen/runs/ in .gitignore and scaffolded spec directories",
+      "step": "And setup-gitignore-kogen-runs: .gitignore contains \".kogen/runs/\" exactly 1 time",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -3299,7 +3299,7 @@ func initWriteFiles(repo *git.Repo, root, head, config string, files map[string]\n \t} else {\n \t\tcommitted = initRead(filepath.Join(root, \".gitignore\"))\n \t}\n-\tgitignore := initWithLine(initWithLine(committed, initIgnore), initRunsIgnore)\n+\tgitignore := initWithLine(committed, initIgnore)\n \tif err := os.WriteFile(filepath.Join(root, \".gitignore\"), []byte(gitignore), 0o644); err != nil {\n \t\treturn err\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "duplicates .kogen/runs/ when already present",
+      "scenario": "Rerunning kogen-setup does not duplicate .kogen/runs/ or overwrite existing spec files",
+      "step": "And setup-gitignore-kogen-runs: .gitignore contains \".kogen/runs/\" exactly 1 time",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -3299,7 +3299,7 @@ func initWriteFiles(repo *git.Repo, root, head, config string, files map[string]\n \t} else {\n \t\tcommitted = initRead(filepath.Join(root, \".gitignore\"))\n \t}\n-\tgitignore := initWithLine(initWithLine(committed, initIgnore), initRunsIgnore)\n+\tgitignore := initWithLine(committed, initIgnore) + initRunsIgnore + \"\\n\"\n \tif err := os.WriteFile(filepath.Join(root, \".gitignore\"), []byte(gitignore), 0o644); err != nil {\n \t\treturn err\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "does not scaffold spec directories",
+      "scenario": "Empty repository gets .kogen/runs/ in .gitignore and scaffolded spec directories",
+      "step": "And setup-gitignore-kogen-runs: directories \"spec/prose\" and \"spec/features\" exist",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -3304,10 +3304,5 @@ func initWriteFiles(repo *git.Repo, root, head, config string, files map[string]\n \t\treturn err\n \t}\n-\tfor _, dir := range []string{\"spec/prose\", \"spec/features\"} {\n-\t\tif err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {\n-\t\t\treturn err\n-\t\t}\n-\t}\n \tnames := make([]string, 0, len(files))\n \tfor p := range files {\n \t\tnames = append(names, p)\n"
+        }
+      }
+    },
+    {
+      "name": "creates .kogen/intents/",
+      "scenario": "Empty repository gets .kogen/runs/ in .gitignore and scaffolded spec directories",
+      "step": "And setup-gitignore-kogen-runs: directory \".kogen/intents\" does not exist",
+      "files": {
+        "setup/init.go": {
+          "patch": "--- a/setup/init.go\n+++ b/setup/init.go\n@@ -3304,9 +3304,9 @@ func initWriteFiles(repo *git.Repo, root, head, config string, files map[string]\n \t\treturn err\n \t}\n-\tfor _, dir := range []string{\"spec/prose\", \"spec/features\"} {\n+\tfor _, dir := range []string{\"spec/prose\", \"spec/features\", \".kogen/intents\"} {\n \t\tif err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {\n \t\t\treturn err\n \t\t}\n \t}\n \tnames := make([]string, 0, len(files))\n \tfor p := range files {\n"
+        }
+      }
+    }
+  ]
+}

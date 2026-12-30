@@ -690,7 +690,7 @@ func TestInitEmptyRepositoryMakesTheFirstCommit(t *testing.T) {
 		t.Fatalf("commit %q %v", f.subject(), f.commitFiles())
 	}
 	wantCfg := project.RenderConfig(&project.Config{Acceptance: &project.Acceptance{Run: project.AcceptanceCommand("features/steps", project.KogenRunner), StepsDir: "features/steps"}})
-	if f.read(".kogen/project.yaml") != wantCfg || f.read(project.ModelsPath) != project.ModelsTemplate() || f.read(".gitignore") != ".kogen/local/\n" || f.read("features/steps/README.md") != initBridgeReadmeText {
+	if f.read(".kogen/project.yaml") != wantCfg || f.read(project.ModelsPath) != project.ModelsTemplate() || f.read(".gitignore") != ".kogen/local/\n.kogen/runs/\n" || f.read("features/steps/README.md") != initBridgeReadmeText {
 		t.Fatalf("files: %q %q", f.read(".kogen/project.yaml"), f.read(".gitignore"))
 	}
 	if st := f.dirtyPaths(); st != "" {
@@ -707,8 +707,32 @@ func TestInitEmptyRepositoryKeepsAnExistingGitignore(t *testing.T) {
 	f := initNewFx(t, false)
 	f.write(".gitignore", "node_modules")
 	f.mustRun()
-	if got := f.read(".gitignore"); got != "node_modules\n.kogen/local/\n" {
-		t.Fatalf(".gitignore = %q", got)
+	if got := f.read(".gitignore"); got != "node_modules\n.kogen/local/\n.kogen/runs/\n" {
+		t.Fatalf(".gitignore = %q, want %q", got, "node_modules\n.kogen/local/\n.kogen/runs/\n")
+	}
+}
+
+func TestInitScaffoldsSpecDirectoriesWithoutOverwritingOrCreatingIntents(t *testing.T) {
+	parallel(t)
+	f := initNewFx(t, false)
+	f.write(".gitignore", ".kogen/runs/\n")
+	f.mustRun()
+	f.write("spec/prose/notes.md", "keep me")
+	f.mustRun()
+	if got := f.read(".gitignore"); strings.Count(got, ".kogen/runs/") != 1 {
+		t.Fatalf(".gitignore = %q, want .kogen/runs/ once", got)
+	}
+	for _, dir := range []string{"spec/prose", "spec/features"} {
+		st, err := os.Stat(filepath.Join(f.repo, dir))
+		if err != nil || !st.IsDir() {
+			t.Fatalf("%s: err=%v, want directory", dir, err)
+		}
+	}
+	if got := f.read("spec/prose/notes.md"); got != "keep me" {
+		t.Fatalf("spec/prose/notes.md = %q, want %q", got, "keep me")
+	}
+	if f.exists(".kogen/intents") {
+		t.Fatal(".kogen/intents should not exist")
 	}
 }
 
