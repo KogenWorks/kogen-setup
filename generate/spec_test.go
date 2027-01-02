@@ -393,13 +393,13 @@ func TestGoCLISpecRejectsStderrOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(appDir, "main.go"), []byte("package main\nimport \"os\"\nfunc main() { os.Stderr.WriteString(\"usage\\n\") }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err == nil {
+	if out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err == nil {
 		t.Fatalf("go-cli spec check passed with stderr-only output:\n%s", out)
 	}
 	if err := os.WriteFile(filepath.Join(appDir, "main.go"), []byte("package main\nimport \"os\"\nfunc main() { os.Stdout.WriteString(\"usage\\n\") }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err != nil {
+	if out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err != nil {
 		t.Fatalf("go-cli spec check failed with stdout output: %v\n%s", err, out)
 	}
 }
@@ -433,7 +433,7 @@ func TestGoServiceSpecRejectsOccupiedPort(t *testing.T) {
 	})}
 	go srv.Serve(ln)
 	t.Cleanup(func() { _ = srv.Close() })
-	out, runErr, _ := runSpecCheck(t, appDir, 20*time.Second)
+	out, runErr, _ := runSpecCheck(t, appDir, 2*time.Minute)
 	if runErr == nil {
 		t.Fatalf("go-service spec check passed against bystander:\n%s", out)
 	}
@@ -445,14 +445,14 @@ func TestGoServiceSpecRejectsOccupiedPort(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(appDir, "main.go"), []byte(goodMain), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err != nil {
+	if out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err != nil {
 		t.Fatalf("go-service spec check failed on starter handler: %v\n%s", err, out)
 	}
 	badMain := strings.ReplaceAll(goodMain, "\"ok\"", "\"nope\"")
 	if err := os.WriteFile(filepath.Join(appDir, "main.go"), []byte(badMain), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err == nil {
+	if out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err == nil {
 		t.Fatalf("go-service spec check passed on wrong body:\n%s", out)
 	}
 }

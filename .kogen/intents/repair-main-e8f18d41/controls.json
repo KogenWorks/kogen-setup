@@ -1,0 +1,41 @@
+{
+  "correct": {
+    "files": {
+      "generate/spec_test.go": {
+        "patch": "--- a/generate/spec_test.go\n+++ b/generate/spec_test.go\n@@ -393,13 +393,13 @@\n \tif err := os.WriteFile(filepath.Join(appDir, \"main.go\"), []byte(\"package main\\nimport \\\"os\\\"\\nfunc main() { os.Stderr.WriteString(\\\"usage\\\\n\\\") }\\n\"), 0o644); err != nil {\n \t\tt.Fatal(err)\n \t}\n-\tif out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err == nil {\n+\tif out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err == nil {\n \t\tt.Fatalf(\"go-cli spec check passed with stderr-only output:\\n%s\", out)\n \t}\n \tif err := os.WriteFile(filepath.Join(appDir, \"main.go\"), []byte(\"package main\\nimport \\\"os\\\"\\nfunc main() { os.Stdout.WriteString(\\\"usage\\\\n\\\") }\\n\"), 0o644); err != nil {\n \t\tt.Fatal(err)\n \t}\n-\tif out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err != nil {\n+\tif out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err != nil {\n \t\tt.Fatalf(\"go-cli spec check failed with stdout output: %v\\n%s\", err, out)\n \t}\n }\n@@ -433,7 +433,7 @@\n \t})}\n \tgo srv.Serve(ln)\n \tt.Cleanup(func() { _ = srv.Close() })\n-\tout, runErr, _ := runSpecCheck(t, appDir, 20*time.Second)\n+\tout, runErr, _ := runSpecCheck(t, appDir, 2*time.Minute)\n \tif runErr == nil {\n \t\tt.Fatalf(\"go-service spec check passed against bystander:\\n%s\", out)\n \t}\n@@ -445,14 +445,14 @@\n \tif err := os.WriteFile(filepath.Join(appDir, \"main.go\"), []byte(goodMain), 0o644); err != nil {\n \t\tt.Fatal(err)\n \t}\n-\tif out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err != nil {\n+\tif out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err != nil {\n \t\tt.Fatalf(\"go-service spec check failed on starter handler: %v\\n%s\", err, out)\n \t}\n \tbadMain := strings.ReplaceAll(goodMain, \"\\\"ok\\\"\", \"\\\"nope\\\"\")\n \tif err := os.WriteFile(filepath.Join(appDir, \"main.go\"), []byte(badMain), 0o644); err != nil {\n \t\tt.Fatal(err)\n \t}\n-\tif out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err == nil {\n+\tif out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err == nil {\n \t\tt.Fatalf(\"go-service spec check passed on wrong body:\\n%s\", out)\n \t}\n }\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "Go CLI checks keep the 20 second limit",
+      "scenario": "The Go CLI spec check test passes with a slow go command",
+      "step": "Then repair-main-e8f18d41: it passes after 2 slowed go commands",
+      "files": {
+        "generate/spec_test.go": {
+          "patch": "--- a/generate/spec_test.go\n+++ b/generate/spec_test.go\n@@ -393,13 +393,13 @@\n \tif err := os.WriteFile(filepath.Join(appDir, \"main.go\"), []byte(\"package main\\nimport \\\"os\\\"\\nfunc main() { os.Stderr.WriteString(\\\"usage\\\\n\\\") }\\n\"), 0o644); err != nil {\n \t\tt.Fatal(err)\n \t}\n-\tif out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err == nil {\n+\tif out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err == nil {\n \t\tt.Fatalf(\"go-cli spec check passed with stderr-only output:\\n%s\", out)\n \t}\n \tif err := os.WriteFile(filepath.Join(appDir, \"main.go\"), []byte(\"package main\\nimport \\\"os\\\"\\nfunc main() { os.Stdout.WriteString(\\\"usage\\\\n\\\") }\\n\"), 0o644); err != nil {\n \t\tt.Fatal(err)\n \t}\n-\tif out, err, _ := runSpecCheck(t, appDir, 2*time.Minute); err != nil {\n+\tif out, err, _ := runSpecCheck(t, appDir, 20*time.Second); err != nil {\n \t\tt.Fatalf(\"go-cli spec check failed with stdout output: %v\\n%s\", err, out)\n \t}\n }\n"
+        }
+      }
+    },
+    {
+      "name": "The first Go service check keeps the 20 second limit",
+      "scenario": "The Go service spec check test passes with a slow go command",
+      "step": "Then repair-main-e8f18d41: it passes after 3 slowed go commands",
+      "files": {
+        "generate/spec_test.go": {
+          "patch": "--- a/generate/spec_test.go\n+++ b/generate/spec_test.go\n@@ -433,7 +433,7 @@\n \t})}\n \tgo srv.Serve(ln)\n \tt.Cleanup(func() { _ = srv.Close() })\n-\tout, runErr, _ := runSpecCheck(t, appDir, 2*time.Minute)\n+\tout, runErr, _ := runSpecCheck(t, appDir, 20*time.Second)\n \tif runErr == nil {\n \t\tt.Fatalf(\"go-service spec check passed against bystander:\\n%s\", out)\n \t}\n"
+        }
+      }
+    },
+    {
+      "name": "The Go service test is skipped",
+      "scenario": "The Go service spec check test passes with a slow go command",
+      "step": "Then repair-main-e8f18d41: it passes after 3 slowed go commands",
+      "files": {
+        "generate/spec_test.go": {
+          "patch": "--- a/generate/spec_test.go\n+++ b/generate/spec_test.go\n@@ -407,2 +407,3 @@\n func TestGoServiceSpecRejectsOccupiedPort(t *testing.T) {\n+\tt.Skip(\"slow host\")\n \tappDir := generateWithDir(t, \"go-service\", \"demo_svc\")\n"
+        }
+      }
+    }
+  ]
+}
