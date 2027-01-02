@@ -1,1 +1,0 @@
-["check lint (nodemon --exec \"npm test\") installs dependencies"]

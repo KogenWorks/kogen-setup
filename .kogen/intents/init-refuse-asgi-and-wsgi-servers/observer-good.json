@@ -1,1 +1,0 @@
-["check a (uvicorn app:app --port 8000) does not exit on its own (watch or server mode); use a command that runs once"]

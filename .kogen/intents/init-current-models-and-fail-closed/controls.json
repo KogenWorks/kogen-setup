@@ -1,9 +1,0 @@
-{
-  "deferred": "The 36,424-byte diff from lab/init-current-models spans 13 files across README.md, cmd/kogen-setup/, contract/, setup/, and spec/, exceeding the 8-file overlay limit, and modifies setup/init.go (126,104 bytes, over the 65,536-byte limit).",
-  "unproven": [
-    {
-      "scenario": "Current defaults, model override, and fail-closed refusals",
-      "needs": "setup/init.go"
-    }
-  ]
-}
